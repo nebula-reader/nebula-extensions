@@ -1,0 +1,21 @@
+import io.github.keiyoushi.gradle.api.ContentWarning
+
+plugins {
+    alias(kei.plugins.extension)
+}
+
+keiyoushi {
+    name = "Keikomik"
+    versionCode = 3
+    contentWarning = ContentWarning.MIXED
+
+    source {
+        lang = "id"
+        baseUrl = "https://keikomik.site"
+    }
+
+    deeplink {
+        path("/komik/..*")
+        path("/chapter/..*")
+    }
+}
