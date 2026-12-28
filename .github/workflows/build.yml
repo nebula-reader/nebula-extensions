@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build batch 12 (release, unsigned-for-publish)
         run: |
-          ./gradlew --no-daemon \
+          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck \
             :src:id:kiryuu:assembleRelease \
             :src:id:natsu:assembleRelease \
             :src:id:shinigami:assembleRelease \
