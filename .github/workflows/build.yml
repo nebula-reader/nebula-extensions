@@ -26,19 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build batch 12 (release, unsigned-for-publish)
         run: |
-          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck \
-            :src:id:kiryuu:assembleRelease \
-            :src:id:natsu:assembleRelease \
-            :src:id:shinigami:assembleRelease \
-            :src:id:komikucom:assembleRelease \
-            :src:id:komikindo:assembleRelease \
-            :src:id:bacakomik:assembleRelease \
-            :src:id:manhwaindo:assembleRelease \
-            :src:id:Luvyaa:assembleRelease \
-            :src:id:rosyscans:assembleRelease \
-            :src:id:roseveil:assembleRelease \
-            :src:id:ainzscansid:assembleRelease \
-            :src:all:mangadex:assembleRelease :src:all:webtoons:assembleRelease
+          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck $(for d in src/id/*/ src/all/*/; do n=$(basename $d); lang=$(basename $(dirname $d)); echo :src:$lang:$n:assembleRelease; done)
       - name: Collect APKs
         run: |
           mkdir -p dist-apk
