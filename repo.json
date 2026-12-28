@@ -1,0 +1,9 @@
+{
+  "index_v2": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/index.json",
+  "meta": {
+    "name": "Nebula Extensions",
+    "shortName": "Nebula",
+    "website": "https://nebula-reader.pages.dev",
+    "signingKeyFingerprint": "c5ac2c2e33b4b86ad099aebc43ad5b2a51c79a7f0443f91b8605bf9da111dfb0"
+  }
+}
