@@ -38,8 +38,7 @@ jobs:
             :src:id:rosyscans:assembleRelease \
             :src:id:roseveil:assembleRelease \
             :src:id:ainzscansid:assembleRelease \
-            :src:all:mangadex:assembleRelease \            
-          :src:all:webtoons:assembleRelease
+            :src:all:mangadex:assembleRelease :src:all:webtoons:assembleRelease
       - name: Collect APKs
         run: |
           mkdir -p dist-apk
