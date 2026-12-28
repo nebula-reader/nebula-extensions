@@ -12,8 +12,8 @@
         "name": "MangaDex",
         "packageName": "eu.kanade.tachiyomi.extension.all.mangadex",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-all.mangadex-v1.6.9.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.all.mangadex.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-all.mangadex-v1.6.9.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.all.mangadex.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106009,
@@ -522,8 +522,8 @@
         "name": "Luvyaa",
         "packageName": "eu.kanade.tachiyomi.extension.id.Luvyaa",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.Luvyaa-v1.6.10.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.Luvyaa.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.Luvyaa-v1.6.10.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.Luvyaa.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106010,
@@ -544,8 +544,8 @@
         "name": "Ainz Scans",
         "packageName": "eu.kanade.tachiyomi.extension.id.ainzscansid",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.ainzscansid-v1.6.10.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.ainzscansid.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.ainzscansid-v1.6.10.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.ainzscansid.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106010,
@@ -566,8 +566,8 @@
         "name": "BacaKomik",
         "packageName": "eu.kanade.tachiyomi.extension.id.bacakomik",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.bacakomik-v1.6.7.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.bacakomik.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.bacakomik-v1.6.7.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.bacakomik.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106007,
@@ -588,8 +588,8 @@
         "name": "Kiryuu",
         "packageName": "eu.kanade.tachiyomi.extension.id.kiryuu",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.kiryuu-v1.6.63.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.kiryuu.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.kiryuu-v1.6.63.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.kiryuu.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106063,
@@ -610,8 +610,8 @@
         "name": "Komikindo",
         "packageName": "eu.kanade.tachiyomi.extension.id.komikindo",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.komikindo-v1.6.15.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikindo.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikindo-v1.6.15.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikindo.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106015,
@@ -632,8 +632,8 @@
         "name": "Komiku.com",
         "packageName": "eu.kanade.tachiyomi.extension.id.komikucom",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.komikucom-v1.6.38.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikucom.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikucom-v1.6.38.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikucom.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106038,
@@ -654,8 +654,8 @@
         "name": "Manhwa Indo",
         "packageName": "eu.kanade.tachiyomi.extension.id.manhwaindo",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.manhwaindo-v1.6.16.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.manhwaindo.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.manhwaindo-v1.6.16.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.manhwaindo.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106016,
@@ -676,8 +676,8 @@
         "name": "Natsu",
         "packageName": "eu.kanade.tachiyomi.extension.id.natsu",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.natsu-v1.6.44.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.natsu.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.natsu-v1.6.44.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.natsu.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106044,
@@ -698,8 +698,8 @@
         "name": "Roseveil",
         "packageName": "eu.kanade.tachiyomi.extension.id.roseveil",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.roseveil-v1.6.9.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.roseveil.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.roseveil-v1.6.9.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.roseveil.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106009,
@@ -720,8 +720,8 @@
         "name": "Rosyscans",
         "packageName": "eu.kanade.tachiyomi.extension.id.rosyscans",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.rosyscans-v1.6.3.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.rosyscans.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.rosyscans-v1.6.3.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.rosyscans.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106003,
@@ -742,8 +742,8 @@
         "name": "Shinigami",
         "packageName": "eu.kanade.tachiyomi.extension.id.shinigami",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/apk/tachiyomi-id.shinigami-v1.6.87.apk",
-          "iconUrl": "https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.shinigami.png"
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.shinigami-v1.6.87.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.shinigami.png"
         },
         "extensionLib": "1.6",
         "versionCode": 106087,
