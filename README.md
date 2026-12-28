@@ -1,6 +1,6 @@
 # Nebula Extensions
 
-Repo extension resmi Nebula — Manhwa Reader. Batch awal 12 extension Indonesia
+Repo extension resmi Nebula — Manhwa Reader. Semua extension Indonesia yang hidup (79) + MangaDex + Webtoons.com
 (Kiryuu, Natsu, Shinigami, Komiku.com, Komikindo, BacaKomik, Manhwa Indo,
 Luvyaa, Rosyscans, Roseveil, Ainz Scans, MangaDex), fork dari
 [keiyoushi/extensions-source](https://github.com/keiyoushi/extensions-source)
@@ -11,10 +11,10 @@ Luvyaa, Rosyscans, Roseveil, Ainz Scans, MangaDex), fork dari
 Di Nebula: Pengaturan → Extension stores → tambah URL:
 
 ```
-https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/index.json
+https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/index.json
 ```
 
-Atau deeplink: `nebula://extension-store?url=https://raw.githubusercontent.com/aianimation6753-sketch/nebula-extensions/repo/index.json`
+Atau deeplink: `nebula://extension-store?url=https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/index.json`
 
 Catatan: extension yang sudah terpasang dari repo Keiyoushi harus di-uninstall
 dulu sebelum versi Nebula (signing key berbeda) bisa dipasang. Switch default
@@ -22,7 +22,7 @@ dulu sebelum versi Nebula (signing key berbeda) bisa dipasang. Switch default
 
 ## Build
 
-CI GitHub Actions (`.github/workflows/build.yml`) meng-compile batch 12.
+CI GitHub Actions (`.github/workflows/build.yml`) meng-compile semua extension.
 APK hasil CI ditandatangani lokal dengan keystore extension Nebula
 (tidak disimpan di repo), lalu `index.json`/`repo.json`/`index.min.json`
 + `apk/` + `icon/` diterbitkan ke branch `repo`.

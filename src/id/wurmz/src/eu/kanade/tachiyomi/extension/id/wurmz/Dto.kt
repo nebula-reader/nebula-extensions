@@ -1,0 +1,52 @@
+package eu.kanade.tachiyomi.extension.id.wurmz
+
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+class MangaDetailsDto(
+    private val name: String,
+    private val alternateName: String? = null,
+    private val description: String? = null,
+    private val image: String? = null,
+    private val author: AuthorDto? = null,
+    private val genre: List<String>? = null,
+) {
+    fun toSManga() = SManga.create().apply {
+        title = name
+        description = this@MangaDetailsDto.description
+        altTitles = listOfNotNull(alternateName)
+        thumbnailUrl = image
+        author = this@MangaDetailsDto.author?.name
+        genres = this@MangaDetailsDto.genre.orEmpty()
+        initialized = true
+    }
+}
+
+@Serializable
+class AuthorDto(val name: String)
+
+@Serializable
+class ChapterListDto(
+    val chapters: List<ChapterDto>,
+    val sourceSlug: String? = null,
+)
+
+@Serializable
+class ChapterDto(
+    @SerialName("chapter_label") private val label: String,
+    @SerialName("chapter_sort") private val sort: Double,
+) {
+    fun toSChapter(sourceSlug: String) = SChapter.create().apply {
+        url = "/detail/$sourceSlug/chapter/$label"
+        name = "Chapter $label"
+        number = sort
+    }
+}
+
+@Serializable
+class PageListDto(
+    val images: List<String>,
+)
