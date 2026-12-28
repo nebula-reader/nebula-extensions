@@ -1,0 +1,51 @@
+name: Build Nebula Extensions
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode binary assets (icons, gradle wrapper)
+        run: |
+          find . -name '*.b64' | while read f; do base64 -d "$f" > "${f%.b64}"; done
+          chmod +x gradlew
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK platform 37
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build batch 12 (release, unsigned-for-publish)
+        run: |
+          ./gradlew --no-daemon \
+            :src:id:kiryuu:assembleRelease \
+            :src:id:natsu:assembleRelease \
+            :src:id:shinigami:assembleRelease \
+            :src:id:komikucom:assembleRelease \
+            :src:id:komikindo:assembleRelease \
+            :src:id:bacakomik:assembleRelease \
+            :src:id:manhwaindo:assembleRelease \
+            :src:id:Luvyaa:assembleRelease \
+            :src:id:rosyscans:assembleRelease \
+            :src:id:roseveil:assembleRelease \
+            :src:id:ainzscansid:assembleRelease \
+            :src:all:mangadex:assembleRelease
+      - name: Collect APKs
+        run: |
+          mkdir -p dist-apk
+          find src -path '*/build/outputs/apk/release/*.apk' -exec cp {} dist-apk/ \;
+          ls -la dist-apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nebula-extensions-apks
+          path: dist-apk/*.apk
+          if-no-files-found: error
