@@ -592,12 +592,12 @@
         "name": "Luvyaa",
         "packageName": "eu.kanade.tachiyomi.extension.id.Luvyaa",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.Luvyaa-v1.6.21.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.Luvyaa-v1.6.22.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.Luvyaa.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106021,
-        "versionName": "1.6.21",
+        "versionCode": 106022,
+        "versionName": "1.6.22",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
