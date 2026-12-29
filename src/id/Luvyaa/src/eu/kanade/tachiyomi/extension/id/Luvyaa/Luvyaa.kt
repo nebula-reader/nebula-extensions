@@ -2,6 +2,13 @@
 
 package eu.kanade.tachiyomi.extension.id.Luvyaa
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.util.Base64
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
@@ -14,6 +21,7 @@ import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.WebViewTimeoutException
+import keiyoushi.utils.applicationContext
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.parseAs
@@ -26,12 +34,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Headers
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.File
 import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -55,6 +70,106 @@ abstract class Luvyaa : KeiSource() {
     // muter tanpa akhir; strategi berikutnya masih sempat jalan.
     override fun OkHttpClient.Builder.configureClient() = apply {
         callTimeout(30.seconds)
+        addInterceptor(descrambleInterceptor)
+    }
+
+    private val canvasCacheDir by lazy {
+        File(applicationContext.cacheDir, "luvyaa_canvas").apply { mkdirs() }
+    }
+
+    /**
+     * Panel Luvyaa adalah gambar yang potongan vertikalnya diacak di file
+     * asli; situs merakitnya lagi di DOM (background-position/clip-path/
+     * canvas). URL halaman dari WebView membawa mapping potongan di
+     * fragment (#nebula-slices=...), interceptor ini menyusun ulang
+     * bitmapnya. Halaman canvas disajikan dari file cache hasil ekspor
+     * WebView. Request lain diteruskan apa adanya.
+     */
+    private val descrambleInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val url = request.url
+        if (url.pathSegments.firstOrNull() == CANVAS_SEGMENT) {
+            val file = File(canvasCacheDir, url.pathSegments.getOrNull(1) ?: "")
+            if (!file.exists()) {
+                throw IOException("Panel Luvyaa tidak ada di cache, buka ulang chapter")
+            }
+            return@Interceptor Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(Buffer().write(file.readBytes()).asResponseBody("image/jpeg".toMediaType()))
+                .build()
+        }
+        val fragment = url.fragment
+        if (fragment == null || !fragment.startsWith(SLICES_PREFIX)) {
+            return@Interceptor chain.proceed(request)
+        }
+        val cleanRequest = request.newBuilder().url(url.newBuilder().fragment(null).build()).build()
+        val response = chain.proceed(cleanRequest)
+        if (!response.isSuccessful) return@Interceptor response
+        val bytes = response.body.bytes()
+        val descrambled = runCatching { descramble(bytes, fragment.removePrefix(SLICES_PREFIX)) }
+            .getOrNull()
+        if (descrambled == null) {
+            return@Interceptor response.newBuilder()
+                .body(Buffer().write(bytes).asResponseBody(response.body.contentType()))
+                .build()
+        }
+        response.newBuilder()
+            .body(Buffer().write(descrambled).asResponseBody("image/jpeg".toMediaType()))
+            .build()
+    }
+
+    /** Susun ulang potongan panel: format aspectPermille;dx,dw,sx,sw,sy,sh;... (permille). */
+    private fun descramble(bytes: ByteArray, spec: String): ByteArray? {
+        val fields = spec.split(';')
+        val aspect = fields.firstOrNull()?.toIntOrNull() ?: return null
+        val rects = fields.drop(1).mapNotNull { part ->
+            val v = part.split(',').mapNotNull { it.toIntOrNull() }
+            if (v.size == 6) v else null
+        }
+        if (rects.size < 3 || aspect <= 0) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 720) sample *= 2
+        val src = BitmapFactory.decodeByteArray(
+            bytes, 0, bytes.size,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            },
+        ) ?: return null
+        val outW = src.width
+        val outH = (outW.toLong() * aspect / 1000).toInt().coerceIn(1, 30000)
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565)
+        val canvas = Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (v in rects) {
+            val srcRect = Rect(
+                (v[2].toLong() * src.width / 1000).toInt().coerceIn(0, src.width - 1),
+                (v[4].toLong() * src.height / 1000).toInt().coerceIn(0, src.height - 1),
+                ((v[2] + v[3]).toLong() * src.width / 1000).toInt().coerceIn(1, src.width),
+                ((v[4] + v[5]).toLong() * src.height / 1000).toInt().coerceIn(1, src.height),
+            )
+            val dstRect = RectF(
+                v[0].toFloat() * outW / 1000f,
+                0f,
+                (v[0] + v[1]).toFloat() * outW / 1000f,
+                outH.toFloat(),
+            )
+            if (srcRect.width() > 0 && srcRect.height() > 0) {
+                canvas.drawBitmap(src, srcRect, dstRect, paint)
+            }
+        }
+        val buffer = Buffer()
+        out.compress(Bitmap.CompressFormat.JPEG, 88, buffer.outputStream())
+        src.recycle()
+        out.recycle()
+        return buffer.readByteArray()
     }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage =
@@ -210,6 +325,11 @@ abstract class Luvyaa : KeiSource() {
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val id = chapter.url.substringAfterLast('/').trim('/')
         val chapterUrl = "$baseUrl/baca/$id"
+        // Panel asli teracak potongannya; cuma DOM WebView yang tahu cara
+        // merakitnya lagi, jadi WebView jalan duluan. Payload/HTML di bawah
+        // cuma cadangan kalau WebView gagal (hasilnya bisa tetap teracak).
+        val webPages = runCatching { webViewPages(chapterUrl) }.getOrNull()
+        if (!webPages.isNullOrEmpty()) return webPages
         // Halaman baca Luvyaa v7 adalah Next.js App Router: panel TIDAK ada
         // sebagai <img> di HTML awal, dimuat dari payload RSC / render client.
         // v1.6.16 macet muter di HP: strategi jalan berurutan tanpa timeout
@@ -285,122 +405,252 @@ abstract class Luvyaa : KeiSource() {
             }
         }
 
-        // Terakhir: render di WebView seperti browser. v1.6.18 mengumpulkan
-        // SEMUA gambar halaman (img + background + performance resource,
-        // ekstensi apa pun) dan resolve di >=3 gambar pertama — hasilnya
-        // foto komentar/rekomendasi tampil sebagai halaman (3/12 random).
-        // Sekarang cuma <img> besar selebar area baca di luar kontainer
-        // komentar/rekomendasi/header/footer, dikumpulkan kumulatif, dan
-        // resolve setelah jumlahnya stabil (bukan gambar pertama yang
-        // ketemu), supaya chapter tidak terpotong dan foto random tidak
-        // ikut. Hasil akhir tetap disaring selectPanelGroup di Kotlin.
-        val webUrls = try {
-            runWebView<List<String>>(timeout = 16.seconds) {
+        throw IOException("Panel chapter Luvyaa tidak termuat, coba buka chapter ini di WebView")
+    }
+
+    /**
+     * Render halaman baca di WebView dan ambil panel yang sudah terakit
+     * situs: mapping potongan (slice:), ekspor canvas (canvas:), atau
+     * URL img biasa (img:) sebagai cadangan terakhir.
+     */
+    private suspend fun webViewPages(chapterUrl: String): List<Page> {
+        val results = try {
+            runWebView<List<String>>(timeout = 20.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
-                poll(400.milliseconds) {
+                poll(300.milliseconds) {
                     evaluateJs(
                         """
-                        (() => {
-                            if (!window.__nebulaStart) {
-                                window.__nebulaStart = Date.now();
-                                window.__nebulaSeen = new Map();
-                                window.__nebulaLast = -1;
-                                window.__nebulaStable = 0;
-                                window.__nebulaPass = 0;
-                            }
-                            const elapsed = Date.now() - window.__nebulaStart;
-                            const badBox = 'header,footer,nav,aside,' +
-                                '[class*="comment" i],[class*="komentar" i],' +
-                                '[class*="diskusi" i],[class*="discussion" i],' +
-                                '[class*="recommend" i],[class*="related" i],' +
-                                '[class*="rekomendasi" i]';
-                            const badWord = ['logo','avatar','icon','/api/og','comment','komentar',
-                                'banner','promo','recommend','related','sponsor',
-                                'profile','wallpaper'];
-                            const looksImage = (low) =>
-                                low.includes('/uploads/') || low.includes('/storage/') ||
-                                low.includes('/_next/image') ||
-                                /\.(jpe?g|png|webp|avif)(\?|$)/.test(low);
-                            const add = (src) => {
-                                if (!src) return;
-                                let abs;
-                                try { abs = new URL(src, location.href).href; }
-                                catch (e) { return; }
-                                if (!abs.startsWith('http')) return;
-                                const low = abs.toLowerCase();
-                                if (badWord.some(k => low.includes(k))) return;
-                                if (!window.__nebulaSeen.has(abs)) {
-                                    window.__nebulaSeen.set(abs, true);
-                                }
-                            };
-                            // v1.6.19 nol panel lolos: syarat lebar >=65% +
-                            // naturalWidth >=400 + scroll 2 layar/400ms terlalu
-                            // ketat/cepat, panel lazy belum termuat sudah
-                            // terlewat. Sekarang scroll pelan, syarat ukuran
-                            // dilonggarkan, dan fase cadangan setelah 7 detik.
-                            document.querySelectorAll('img').forEach(img => {
-                                if (img.closest(badBox)) return;
-                                const tagged = img.getAttribute('data-chapter-page');
-                                const lazy = img.getAttribute('data-src') ||
-                                    img.getAttribute('data-lazy-src') ||
-                                    img.getAttribute('data-original');
-                                const srcset = (img.getAttribute('srcset') || '')
-                                    .split(',')[0].trim().split(' ')[0];
-                                const src = tagged || lazy || img.currentSrc ||
-                                    img.src || srcset;
-                                if (!src) return;
-                                let abs;
-                                try { abs = new URL(src, location.href).href; }
-                                catch (e) { return; }
-                                const low = abs.toLowerCase();
-                                if (!looksImage(low) && !tagged && !lazy) return;
-                                const r = img.getBoundingClientRect();
-                                const wide = r.width >= window.innerWidth * 0.45;
-                                const bigNatural = img.naturalWidth >= 600;
-                                const lazyWide = (tagged || lazy) &&
-                                    r.width >= window.innerWidth * 0.3;
-                                if (!wide && !bigNatural && !lazyWide) return;
-                                if (img.naturalWidth > 0 && img.naturalWidth < 250 &&
-                                    !tagged) return;
-                                add(src);
-                            });
-                            if (elapsed > 5000) {
-                                document.querySelectorAll('div,section,figure').forEach(el => {
-                                    if (el.closest(badBox)) return;
-                                    const r = el.getBoundingClientRect();
-                                    if (r.width < window.innerWidth * 0.45) return;
-                                    const bg = getComputedStyle(el).backgroundImage || '';
-                                    const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
-                                    if (m && looksImage(m[1].toLowerCase())) add(m[1]);
-                                });
-                                try {
-                                    performance.getEntriesByType('resource').forEach(e => {
-                                        if (looksImage(e.name.toLowerCase())) add(e.name);
-                                    });
-                                } catch (e) {}
-                            }
-                            const atBottom = window.innerHeight + window.scrollY >=
-                                document.body.scrollHeight - 50;
-                            if (elapsed > 800 && !atBottom) {
-                                window.scrollBy(0, window.innerHeight * 1.0);
-                            } else if (atBottom && window.__nebulaSeen.size < 3 &&
-                                window.__nebulaPass === 0 && elapsed > 3000) {
-                                window.__nebulaPass = 1;
-                                window.scrollTo(0, 0);
-                            }
-                            const uniq = Array.from(window.__nebulaSeen.keys());
-                            if (uniq.length === window.__nebulaLast) {
-                                window.__nebulaStable++;
-                            } else {
-                                window.__nebulaLast = uniq.length;
-                                window.__nebulaStable = 0;
-                            }
-                            if (uniq.length >= 3 && window.__nebulaStable >= 3 &&
-                                elapsed > 2500) return uniq;
-                            if (uniq.length >= 1 && elapsed > 9000) return uniq;
-                            if (elapsed > 11000) return uniq;
-                            return null;
-                        })()
+(() => {
+    if (!window.__nebulaStart) {
+        window.__nebulaStart = Date.now();
+        window.__nebulaSeen = new Map();
+        window.__nebulaSlices = new Map();
+        window.__nebulaNat = {};
+        window.__nebulaLastKey = '';
+        window.__nebulaStable = 0;
+    }
+    const elapsed = Date.now() - window.__nebulaStart;
+    const badBox = 'header,footer,nav,aside,' +
+        '[class*="comment" i],[class*="komentar" i],' +
+        '[class*="diskusi" i],[class*="discussion" i],' +
+        '[class*="recommend" i],[class*="related" i],' +
+        '[class*="rekomendasi" i]';
+    const badWord = ['logo','avatar','icon','/api/og','comment','komentar',
+        'banner','promo','recommend','related','sponsor',
+        'profile','wallpaper'];
+    const looksImage = (low) =>
+        low.includes('/uploads/') || low.includes('/storage/') ||
+        low.includes('/_next/image') ||
+        /\.(jpe?g|png|webp|avif)/.test(low.split('?')[0]);
+    const absUrl = (src) => {
+        try { return new URL(src, location.href).href; }
+        catch (e) { return null; }
+    };
+    const addNormal = (src) => {
+        const abs = absUrl(src);
+        if (!abs || !abs.startsWith('http')) return;
+        const low = abs.toLowerCase();
+        if (badWord.some(k => low.includes(k))) return;
+        if (!window.__nebulaSeen.has(abs)) window.__nebulaSeen.set(abs, true);
+    };
+    const natural = (url) => {
+        if (!window.__nebulaNat[url]) {
+            window.__nebulaNat[url] = { w: 0, h: 0 };
+            const im = new Image();
+            im.onload = () => {
+                window.__nebulaNat[url] = { w: im.naturalWidth, h: im.naturalHeight };
+            };
+            im.src = url;
+        }
+        return window.__nebulaNat[url];
+    };
+    // Panel Luvyaa dirakit situs dari potongan vertikal gambar yang
+    // urutannya diacak di file aslinya (strip acak di reader v1.6.20/21).
+    // Di DOM potongan itu tampil utuh lewat background-position /
+    // clip-path / wrapper overflow-hidden, jadi mapping potongannya
+    // diambil dari DOM yang sudah terakit benar.
+    const addSlice = (url, dx, dy, dw, dh, sx, sw, sy, sh) => {
+        if (!url || dw < 15 || dh < 120) return;
+        if (!(sw > 0.01 && sw < 0.92)) return;
+        if (!(sx > -0.02 && sx < 1 && sy > -0.02 && sy < 1)) return;
+        if (!(sh > 0.01 && sh <= 1.02)) return;
+        const key = url + '|' + Math.round(dy / 40) + '|' + Math.round(dh / 40);
+        if (!window.__nebulaSlices.has(key)) {
+            window.__nebulaSlices.set(key, { url: url, dy: dy, dh: dh, parts: new Map() });
+        }
+        const group = window.__nebulaSlices.get(key);
+        group.parts.set(Math.round(dx / 4), {
+            dx: dx, dw: dw,
+            sx: Math.max(0, sx), sw: Math.min(1, sw),
+            sy: Math.max(0, sy), sh: Math.min(1, sh)
+        });
+    };
+    const parseLen = (tok, basis) => {
+        if (!tok) return null;
+        tok = tok.trim();
+        if (tok.endsWith('px')) return parseFloat(tok);
+        if (tok.endsWith('%')) return basis * parseFloat(tok) / 100;
+        const n = parseFloat(tok);
+        return isNaN(n) ? null : n;
+    };
+    document.querySelectorAll('div,span,figure,section,a').forEach(el => {
+        if (el.closest(badBox)) return;
+        const cs = getComputedStyle(el);
+        const bg = cs.backgroundImage || '';
+        const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+        if (!m) return;
+        const url = absUrl(m[1]);
+        if (!url || !looksImage(url.toLowerCase())) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 15 || r.height < 120) return;
+        if (r.width > window.innerWidth * 1.05) return;
+        const nat = natural(url);
+        let bgW = null, bgH = null;
+        const size = (cs.backgroundSize || '').trim().split(/\s+/);
+        if (size[0] === 'cover' || size[0] === 'contain') {
+            if (!nat.w) return;
+            const scale = size[0] === 'cover'
+                ? Math.max(r.width / nat.w, r.height / nat.h)
+                : Math.min(r.width / nat.w, r.height / nat.h);
+            bgW = nat.w * scale; bgH = nat.h * scale;
+        } else {
+            bgW = parseLen(size[0], r.width);
+            bgH = size.length > 1 ? parseLen(size[1], r.height) : null;
+            if (bgW && !bgH && nat.w) bgH = bgW * nat.h / nat.w;
+            if (!bgW && bgH && nat.w) bgW = bgH * nat.w / nat.h;
+            if (!bgW && nat.w) { bgW = nat.w; bgH = nat.h; }
+        }
+        if (!bgW || !bgH) return;
+        const pos = (cs.backgroundPosition || '0px 0px').trim().split(/\s+/);
+        const posTok = (tok, basis, bgBasis) => {
+            if (!tok) return 0;
+            if (tok.endsWith('%')) return (basis - bgBasis) * parseFloat(tok) / 100;
+            if (tok === 'left' || tok === 'top') return 0;
+            if (tok === 'center') return (basis - bgBasis) / 2;
+            if (tok === 'right' || tok === 'bottom') return basis - bgBasis;
+            return parseFloat(tok) || 0;
+        };
+        const offX = posTok(pos[0], r.width, bgW);
+        const offY = posTok(pos.length > 1 ? pos[1] : '0px', r.height, bgH);
+        addSlice(url, r.left + window.scrollX, r.top + window.scrollY,
+            r.width, r.height, -offX / bgW, r.width / bgW, -offY / bgH, r.height / bgH);
+    });
+    document.querySelectorAll('img').forEach(img => {
+        if (img.closest(badBox)) return;
+        const src = img.getAttribute('data-src') || img.currentSrc || img.src;
+        const url = src ? absUrl(src) : null;
+        if (!url || !looksImage(url.toLowerCase())) return;
+        const r = img.getBoundingClientRect();
+        if (r.height < 120) return;
+        const cs = getComputedStyle(img);
+        const clip = (cs.clipPath || '').match(/inset\(([^)]+)\)/);
+        if (clip && r.width >= 15) {
+            const vals = clip[1].trim().split(/\s+/).map(v => parseFloat(v) || 0);
+            const top = vals[0] || 0;
+            const right = vals.length > 1 ? vals[1] : top;
+            const bottom = vals.length > 2 ? vals[2] : top;
+            const left = vals.length > 3 ? vals[3] : right;
+            addSlice(url, r.left + window.scrollX, r.top + window.scrollY,
+                r.width * (100 - left - right) / 100, r.height,
+                left / 100, (100 - left - right) / 100,
+                top / 100, (100 - top - bottom) / 100);
+            return;
+        }
+        const parent = img.parentElement;
+        if (parent && r.width > window.innerWidth * 0.5) {
+            const pr = parent.getBoundingClientRect();
+            const pcs = getComputedStyle(parent);
+            if ((pcs.overflow === 'hidden' || pcs.overflowX === 'hidden') &&
+                pr.width >= 15 && pr.width < r.width * 0.92 && pr.height >= 120) {
+                addSlice(url, pr.left + window.scrollX, pr.top + window.scrollY,
+                    pr.width, pr.height,
+                    (pr.left - r.left) / r.width, pr.width / r.width,
+                    (pr.top - r.top) / r.height, pr.height / r.height);
+                return;
+            }
+        }
+        const wide = r.width >= window.innerWidth * 0.45;
+        const bigNatural = img.naturalWidth >= 600;
+        if ((wide || bigNatural) && !(img.naturalWidth > 0 && img.naturalWidth < 250)) {
+            addNormal(src);
+        }
+    });
+    const canvases = [];
+    document.querySelectorAll('canvas').forEach(cv => {
+        if (cv.closest(badBox)) return;
+        const r = cv.getBoundingClientRect();
+        if (r.width >= window.innerWidth * 0.45 && r.height >= 200 && cv.width > 0) {
+            canvases.push({ el: cv, dy: r.top + window.scrollY, w: r.width, h: r.height });
+        }
+    });
+    canvases.sort((a, b) => a.dy - b.dy);
+    const slicePanels = [];
+    window.__nebulaSlices.forEach(group => {
+        const parts = Array.from(group.parts.values()).sort((a, b) => a.dx - b.dx);
+        if (parts.length < 3) return;
+        const minX = Math.min.apply(null, parts.map(p => p.dx));
+        const maxX = Math.max.apply(null, parts.map(p => p.dx + p.dw));
+        const panelW = maxX - minX;
+        if (panelW < window.innerWidth * 0.4) return;
+        const cover = parts.reduce((s, p) => s + p.dw, 0) / panelW;
+        if (cover < 0.85 || cover > 1.15) return;
+        const pm = (v) => Math.round(v * 1000);
+        const rects = parts.map(p => [
+            pm((p.dx - minX) / panelW), pm(p.dw / panelW),
+            pm(p.sx), pm(p.sw), pm(p.sy), pm(p.sh)
+        ].join(',')).join(';');
+        slicePanels.push({
+            dy: group.dy,
+            value: 'slice:' + group.url + '#nebula-slices=' +
+                pm(group.dh / panelW) + ';' + rects
+        });
+    });
+    slicePanels.sort((a, b) => a.dy - b.dy);
+    if (elapsed > 5000 && slicePanels.length === 0 && canvases.length === 0) {
+        try {
+            performance.getEntriesByType('resource').forEach(e => {
+                if (looksImage(e.name.toLowerCase())) addNormal(e.name);
+            });
+        } catch (e) {}
+    }
+    const atBottom = window.innerHeight + window.scrollY >=
+        document.body.scrollHeight - 50;
+    if (elapsed > 600 && !atBottom) {
+        window.scrollBy(0, window.innerHeight * 1.6);
+    }
+    const stateKey = slicePanels.length + '/' + canvases.length + '/' +
+        window.__nebulaSeen.size + '/' +
+        Array.from(window.__nebulaSlices.values())
+            .reduce((s, g) => s + g.parts.size, 0);
+    if (stateKey === window.__nebulaLastKey) {
+        window.__nebulaStable++;
+    } else {
+        window.__nebulaLastKey = stateKey;
+        window.__nebulaStable = 0;
+    }
+    const settled = window.__nebulaStable >= 3 && (atBottom || elapsed > 6000);
+    if (slicePanels.length >= 1 && settled && elapsed > 2500) {
+        return slicePanels.map(p => p.value);
+    }
+    if (canvases.length >= 1 && settled && elapsed > 4000) {
+        const out = [];
+        for (const c of canvases) {
+            try { out.push('canvas:' + c.el.toDataURL('image/jpeg', 0.85)); }
+            catch (e) {}
+        }
+        if (out.length) return out;
+    }
+    const normal = Array.from(window.__nebulaSeen.keys());
+    if (normal.length >= 1 && elapsed > 9000) {
+        return normal.map(u => 'img:' + u);
+    }
+    if (elapsed > 14000) {
+        if (slicePanels.length) return slicePanels.map(p => p.value);
+        if (normal.length) return normal.map(u => 'img:' + u);
+        return [];
+    }
+    return null;
+})()
                         """.trimIndent(),
                     ) { output ->
                         val list = runCatching {
@@ -416,12 +666,35 @@ abstract class Luvyaa : KeiSource() {
                 loadUrl(chapterUrl)
             }
         } catch (_: WebViewTimeoutException) {
-            throw IOException("Panel chapter Luvyaa tidak termuat, coba buka chapter ini di WebView")
+            return emptyList()
         }
-        val cleaned = selectPanelGroup(cleanCandidates(webUrls, null), trusted = false)
-        if (cleaned.isEmpty()) {
-            throw IOException("Panel chapter Luvyaa tidak termuat, coba buka chapter ini di WebView")
+        val slices = results.filter { it.startsWith("slice:") }
+        if (slices.isNotEmpty()) {
+            return slices.mapIndexedNotNull { index, entry ->
+                val raw = entry.removePrefix("slice:")
+                val urlPart = raw.substringBefore('#')
+                val fragment = raw.substringAfter('#', "")
+                val normalized = normalizeImageUrl(urlPart)
+                    ?: urlPart.takeIf { it.startsWith("http") }
+                    ?: return@mapIndexedNotNull null
+                Page(index, url = chapterUrl, imageUrl = "$normalized#$fragment")
+            }
         }
+        val canvases = results.filter { it.startsWith("canvas:data:image") }
+        if (canvases.isNotEmpty()) {
+            canvasCacheDir.listFiles()?.forEach { it.delete() }
+            return canvases.mapIndexedNotNull { index, entry ->
+                val base64 = entry.substringAfter("base64,", "")
+                if (base64.isEmpty()) return@mapIndexedNotNull null
+                val name = "panel_${System.currentTimeMillis()}_$index.jpg"
+                runCatching {
+                    File(canvasCacheDir, name).writeBytes(Base64.decode(base64, Base64.DEFAULT))
+                }.getOrNull() ?: return@mapIndexedNotNull null
+                Page(index, url = chapterUrl, imageUrl = "$baseUrl/$CANVAS_SEGMENT/$name")
+            }
+        }
+        val normal = results.filter { it.startsWith("img:") }.map { it.removePrefix("img:") }
+        val cleaned = selectPanelGroup(cleanCandidates(normal, null), trusted = false)
         return cleaned.toPages(chapterUrl)
     }
 
@@ -680,5 +953,7 @@ abstract class Luvyaa : KeiSource() {
         private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp|avif)$""", RegexOption.IGNORE_CASE)
         // Nomor urut terakhir di nama file panel (001, page-2, 12, ...).
         private val PAGE_NUMBER = Regex("""(\d+)(?!.*\d)""")
+        private const val CANVAS_SEGMENT = "nebula-canvas-page"
+        private const val SLICES_PREFIX = "nebula-slices="
     }
 }
