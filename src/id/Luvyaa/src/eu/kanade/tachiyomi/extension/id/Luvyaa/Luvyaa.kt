@@ -5,6 +5,7 @@ package eu.kanade.tachiyomi.extension.id.Luvyaa
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
+import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
@@ -12,11 +13,24 @@ import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.WebViewTimeoutException
 import keiyoushi.utils.asJsoup
+import keiyoushi.utils.extractNextJs
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.runWebView
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Luvyaa v7 (v7.luvyaa.co) — bukan lagi WordPress/MangaThemesia.
@@ -176,20 +190,36 @@ abstract class Luvyaa : KeiSource() {
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val id = chapter.url.substringAfterLast('/').trim('/')
-        val doc = client.get("$baseUrl/baca/$id", Fetch.DOCUMENT).asJsoup()
+        val chapterUrl = "$baseUrl/baca/$id"
+        // Halaman baca Luvyaa v7 adalah Next.js App Router: panel TIDAK ada
+        // sebagai <img> di HTML awal (ekstraksi crawler 2026-12-29 cuma
+        // dapat judul + blok komentar, robots.txt mengizinkan /api/ dan
+        // /uploads/). Panel dimuat dari payload RSC / di-render client,
+        // jadi HTML polos cuma berisi og:image kartu promosi chapter.
+        // Urutan strategi: payload RSC -> payload HTML -> regex HTML ->
+        // WebView (render client seperti browser).
+        val rscUrls = runCatching {
+            client.get("$chapterUrl?_rsc=", rscHeaders, Fetch.XHR)
+                .extractNextJs<JsonElement> { isChapterPayload(it) }
+                ?.let { collectImageUrls(it) }
+        }.getOrNull().orEmpty()
+        if (rscUrls.isNotEmpty()) return rscUrls.toPages(chapterUrl)
+
+        val doc = client.get(chapterUrl, Fetch.DOCUMENT).asJsoup()
         if (doc.body()?.text()?.contains("Chapter Terkunci", true) == true) {
             throw Exception("Chapter terkunci di Luvyaa (timer/koin/VIP), coba lagi nanti")
         }
-        // og:image halaman baca adalah kartu promosi chapter (logo LUVYAA,
-        // judul, nomor chapter tertanam), BUKAN panel. Dulu filter hanya
-        // menerima URL absolut berakhiran .jpg/.png/.webp, jadi panel yang
-        // URL-nya ter-escape di JSON SSR, relatif, tanpa ekstensi, .avif,
-        // atau lewat image optimizer (/_next/image?url=...) ikut terbuang
-        // dan reader cuma menampilkan kartu itu (1/1 halaman).
         val ogImage = doc.selectFirst("meta[property=og:image]")?.attr("content")
             ?.let { normalizeImageUrl(it) }
+
+        val payloadUrls = runCatching {
+            doc.extractNextJs<JsonElement> { isChapterPayload(it) }
+                ?.let { collectImageUrls(it) }
+        }.getOrNull().orEmpty().filter { it != ogImage }
+        if (payloadUrls.isNotEmpty()) return payloadUrls.toPages(chapterUrl)
+
         val fromImg = doc.select("img").flatMap { img ->
-            listOf("data-src", "data-lazy-src", "src").map { img.attr(it) } +
+            listOf("data-src", "data-lazy-src", "data-chapter-page", "src").map { img.attr(it) } +
                 img.attr("srcset").split(',').map { it.trim().substringBefore(' ') }
         }
         // Unescape dulu: JSON/RSC SSR menyimpan URL sebagai https:\/\/...
@@ -200,23 +230,96 @@ abstract class Luvyaa : KeiSource() {
             .replace("&amp;", "&")
         val fromJson = IMAGE_URL.findAll(html).map { it.value }.toList() +
             RELATIVE_IMAGE_URL.findAll(html).map { it.value }.toList()
-        val candidates = (fromImg + fromJson)
-            .mapNotNull { normalizeImageUrl(it) }
-            .filter { u ->
-                u != ogImage &&
-                    !u.contains("logo", true) && !u.contains("avatar", true) &&
-                    !u.contains("icon", true) && !u.contains("/api/og", true) &&
-                    !u.contains("og-image", true) && !u.contains("og_image", true)
-            }
-            .distinctBy { it.substringBefore('?') }
+        val candidates = cleanCandidates(fromImg + fromJson, ogImage)
         // Panel chapter ada di /uploads/ (atau storage sejenis); kalau grup
         // itu cukup banyak, pakai itu saja supaya cover/kartu lain di
         // halaman tidak ikut masuk reader.
         val uploads = candidates.filter { "/uploads/" in it || "/storage/" in it }
         val urls = if (uploads.size >= 2) uploads else candidates
-        if (urls.isEmpty()) throw Exception("Gambar chapter tidak ditemukan, mungkin perlu login di situs Luvyaa")
-        return urls.mapIndexed { i, u -> Page(i, imageUrl = u) }
+        if (urls.isNotEmpty()) return urls.toPages(chapterUrl)
+
+        // Terakhir: render di WebView seperti browser, panel hasil fetch
+        // client akan muncul sebagai <img>.
+        val webUrls = try {
+            runWebView<List<String>>(timeout = 25.seconds) {
+                userAgent = headers["User-Agent"] ?: ""
+                poll(500.milliseconds) {
+                    evaluateJs(
+                        """
+                        (() => {
+                            const imgs = Array.from(document.querySelectorAll('img'))
+                                .map(img => img.getAttribute('data-chapter-page') || img.currentSrc || img.src)
+                                .filter(src => src && src.startsWith('http'));
+                            return imgs.length > 0 ? Array.from(new Set(imgs)) : null;
+                        })()
+                        """.trimIndent(),
+                    ) { output ->
+                        val list = runCatching {
+                            output.trim().takeIf { it != "null" && it != "undefined" }?.let { raw ->
+                                runCatching { raw.parseAs<List<String>>() }.getOrElse {
+                                    raw.parseAs<String>().parseAs<List<String>>()
+                                }
+                            }
+                        }.getOrNull()
+                        if (!list.isNullOrEmpty()) resolve(list)
+                    }
+                }
+                loadUrl(chapterUrl)
+            }
+        } catch (_: WebViewTimeoutException) {
+            throw IOException("Selesaikan verifikasi di WebView lalu coba lagi")
+        }
+        val cleaned = cleanCandidates(webUrls, ogImage)
+        if (cleaned.isEmpty()) {
+            throw Exception("Gambar chapter tidak ditemukan di Luvyaa, coba buka chapter ini di WebView")
+        }
+        return cleaned.toPages(chapterUrl)
     }
+
+    private val rscHeaders: Headers
+        get() = headers.newBuilder().set("RSC", "1").build()
+
+    /** Objek payload Next.js yang memuat daftar panel chapter. */
+    private fun isChapterPayload(element: JsonElement): Boolean {
+        if (element !is JsonObject) return false
+        return element.entries.any { (key, value) ->
+            key.lowercase() in IMAGE_KEYS && value is JsonArray && value.size >= 2
+        } || ("chapter" in element && collectImageUrls(element).size >= 2)
+    }
+
+    /** Kumpulkan semua string URL gambar dari payload, urut kemunculan. */
+    private fun collectImageUrls(element: JsonElement): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(node: JsonElement) {
+            when (node) {
+                is JsonObject -> node.values.forEach(::walk)
+                is JsonArray -> node.forEach(::walk)
+                is JsonPrimitive -> if (node.isString) {
+                    normalizeImageUrl(node.content)?.let(out::add)
+                }
+            }
+        }
+        walk(element)
+        return cleanCandidates(out, null)
+    }
+
+    private fun cleanCandidates(raw: List<String>, ogImage: String?): List<String> =
+        raw.mapNotNull { normalizeImageUrl(it) }
+            .filter { u ->
+                u != ogImage &&
+                    !u.contains("logo", true) && !u.contains("avatar", true) &&
+                    !u.contains("icon", true) && !u.contains("/api/og", true) &&
+                    !u.contains("og-image", true) && !u.contains("og_image", true) &&
+                    !u.contains("/_next/static/", true)
+            }
+            .distinctBy { it.substringBefore('?') }
+
+    private fun List<String>.toPages(chapterUrl: String): List<Page> =
+        mapIndexed { i, u -> Page(i, url = chapterUrl, imageUrl = u) }
+
+    override fun getImageRequest(page: Page): Request = super.getImageRequest(page).newBuilder()
+        .fetch(Fetch.IMAGE.from(page.url))
+        .build()
 
     /**
      * Normalisasi URL gambar panel: absolutkan path relatif, bongkar
@@ -228,6 +331,7 @@ abstract class Luvyaa : KeiSource() {
         var u = raw.trim().trim('"', '\'')
         if (u.isEmpty() || u.startsWith("data:")) return null
         if (u.startsWith("//")) u = "https:$u"
+        if (u.startsWith("uploads/") || u.startsWith("storage/")) u = "$baseUrl/$u"
         if (u.startsWith("/")) u = baseUrl + u
         if (!u.startsWith("http")) return null
         // /_next/image?url=https%3A%2F%2F...%2Fpanel.webp&w=1080&q=75
@@ -242,7 +346,8 @@ abstract class Luvyaa : KeiSource() {
         }
         val path = u.substringBefore('?')
         val isImage = IMAGE_EXT.containsMatchIn(path) ||
-            "/uploads/" in path || "/storage/" in path
+            "/uploads/" in path || "/storage/" in path ||
+            "panel" in path || "/image" in path
         return u.takeIf { isImage }
     }
 
@@ -279,6 +384,10 @@ abstract class Luvyaa : KeiSource() {
         private val PAGE_PARAM = Regex("""[?&]page=(\d+)""")
         private val IMAGE_URL = Regex("""https?://[^\s"'\\<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'\\<>]*)?""", RegexOption.IGNORE_CASE)
         private val RELATIVE_IMAGE_URL = Regex("""(?<![\w.-])/(?:uploads|storage)/[^\s"'\\<>]+""", RegexOption.IGNORE_CASE)
+        private val IMAGE_KEYS = setOf(
+            "images", "image", "img", "pages", "pageimages", "panels",
+            "imagelist", "imglist", "content", "chapterimages",
+        )
         private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp|avif)$""", RegexOption.IGNORE_CASE)
     }
 }
