@@ -364,7 +364,7 @@ abstract class Luvyaa : KeiSource() {
                                     !tagged) return;
                                 add(src);
                             });
-                            if (elapsed > 7000) {
+                            if (elapsed > 5000) {
                                 document.querySelectorAll('div,section,figure').forEach(el => {
                                     if (el.closest(badBox)) return;
                                     const r = el.getBoundingClientRect();
@@ -382,7 +382,7 @@ abstract class Luvyaa : KeiSource() {
                             const atBottom = window.innerHeight + window.scrollY >=
                                 document.body.scrollHeight - 50;
                             if (elapsed > 800 && !atBottom) {
-                                window.scrollBy(0, window.innerHeight * 0.85);
+                                window.scrollBy(0, window.innerHeight * 1.0);
                             } else if (atBottom && window.__nebulaSeen.size < 3 &&
                                 window.__nebulaPass === 0 && elapsed > 3000) {
                                 window.__nebulaPass = 1;
@@ -395,10 +395,10 @@ abstract class Luvyaa : KeiSource() {
                                 window.__nebulaLast = uniq.length;
                                 window.__nebulaStable = 0;
                             }
-                            if (uniq.length >= 3 && window.__nebulaStable >= 5 &&
-                                elapsed > 4000) return uniq;
-                            if (uniq.length >= 1 && elapsed > 12000) return uniq;
-                            if (elapsed > 13500) return uniq;
+                            if (uniq.length >= 3 && window.__nebulaStable >= 3 &&
+                                elapsed > 2500) return uniq;
+                            if (uniq.length >= 1 && elapsed > 9000) return uniq;
+                            if (elapsed > 11000) return uniq;
                             return null;
                         })()
                         """.trimIndent(),
@@ -563,8 +563,29 @@ abstract class Luvyaa : KeiSource() {
             // URL efektif (optimizer dibongkar), tanpa query.
             .distinctBy { effectiveImageUrl(it).substringBefore('?') }
 
-    private fun List<String>.toPages(chapterUrl: String): List<Page> =
-        mapIndexed { i, u -> Page(i, url = chapterUrl, imageUrl = u) }
+    private fun List<String>.toPages(chapterUrl: String): List<Page> {
+        // Urutan koleksi (payload/WebView scroll) bisa acak; kalau nama
+        // file panel bernomor urut berurutan (001, 002, ...), urutkan
+        // menaik supaya halaman tidak loncat. Nama hash acak tidak
+        // disentuh: hanya diurutkan kalau nomornya membentuk rangkaian
+        // hampir berurutan sejumlah halaman.
+        val numbered = map { url ->
+            val name = effectiveImageUrl(url).substringBefore('?')
+                .substringAfterLast('/').substringBeforeLast('.')
+            url to PAGE_NUMBER.find(name)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        val numbers = numbered.mapNotNull { it.second }
+        val ordered = if (
+            size >= 3 && numbers.size == size &&
+            numbers.distinct().size == size &&
+            (numbers.max() - numbers.min()) <= size + 2
+        ) {
+            numbered.sortedBy { it.second }.map { it.first }
+        } else {
+            this
+        }
+        return ordered.mapIndexed { i, u -> Page(i, url = chapterUrl, imageUrl = u) }
+    }
 
     override fun getImageRequest(page: Page): Request = super.getImageRequest(page).newBuilder()
         .fetch(Fetch.IMAGE.from(page.url))
@@ -586,16 +607,34 @@ abstract class Luvyaa : KeiSource() {
         // Panel lewat image optimizer dipertahankan apa adanya (satu origin
         // dengan referer chapter, terbukti termuat di browser); membongkarnya
         // ke URL origin bisa kena hotlink protection dan gambar macet.
-        // Lebar dinaikkan supaya panel tidak buram.
-        if ("/_next/image" in u) {
-            u = u.replace(Regex("""([?&]w=)\d+"""), "$1" + "1080")
-            return u
-        }
+        // v1.6.20 panel tampil kepotong-potong strip vertikal dan loading
+        // lama di HP: panel asli terlalu besar/tinggi buat decoder reader.
+        // Kecilkan lewat optimizer ke lebar layar HP (800, q75) — jauh
+        // lebih ringan diunduh dan didecode utuh, tetap tajam di HP.
+        if ("/_next/image" in u) return optimizerUrl(u)
         val path = u.substringBefore('?')
         val isImage = IMAGE_EXT.containsMatchIn(path) ||
             "/uploads/" in path || "/storage/" in path ||
             "panel" in path || "/image" in path
-        return u.takeIf { isImage }
+        if (!isImage) return null
+        // Panel se-host yang masih URL origin mentah dibungkus optimizer
+        // juga, supaya ukuran/tingginya sama ringannya. Panel CDN host
+        // lain dibiarkan apa adanya (optimizer bisa menolak host asing).
+        if (u.startsWith(baseUrl) && ("/uploads/" in path || "/storage/" in path)) {
+            val rel = u.removePrefix(baseUrl)
+            val encoded = java.net.URLEncoder.encode(rel, "UTF-8")
+            return "$baseUrl/_next/image?url=$encoded&w=800&q=75"
+        }
+        return u
+    }
+
+    /** Paksa lebar/kualitas optimizer ke ukuran layar HP. */
+    private fun optimizerUrl(u: String): String {
+        var out = u.replace(Regex("""([?&]w=)\d+"""), "$1" + "800")
+        if ("w=" !in out) out += (if ("?" in out) "&" else "?") + "w=800"
+        out = out.replace(Regex("""([?&]q=)\d+"""), "$1" + "75")
+        if ("q=" !in out) out += "&q=75"
+        return out
     }
 
     override fun getMangaUrl(manga: SManga): String =
@@ -639,5 +678,7 @@ abstract class Luvyaa : KeiSource() {
             "imagelist", "imglist", "chapterimages", "chapterpages", "pagelist",
         )
         private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp|avif)$""", RegexOption.IGNORE_CASE)
+        // Nomor urut terakhir di nama file panel (001, page-2, 12, ...).
+        private val PAGE_NUMBER = Regex("""(\d+)(?!.*\d)""")
     }
 }
