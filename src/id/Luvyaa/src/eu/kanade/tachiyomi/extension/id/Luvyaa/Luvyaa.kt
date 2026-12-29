@@ -41,19 +41,15 @@ abstract class Luvyaa : KeiSource() {
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isBlank()) return listing(page, "latest")
-        val url = "$baseUrl/komik".toHttpUrl().newBuilder()
+        // Search situs ada di /cari?q= (SSR, terverifikasi 2026-12-29).
+        // /komik?q= mengabaikan q dan mengembalikan katalog umum.
+        val url = "$baseUrl/cari".toHttpUrl().newBuilder()
             .addQueryParameter("q", query.trim())
             .addQueryParameter("page", page.toString())
             .build()
         val doc = client.get(url, Fetch.DOCUMENT).asJsoup()
         val mangas = parseCards(doc)
-        // Katalog dimuat JS; kalau SSR kosong, saring homepage sebagai cadangan.
-        if (mangas.isEmpty() && page == 1) {
-            val home = client.get(baseUrl, Fetch.DOCUMENT).asJsoup()
-            val filtered = parseCards(home).filter { it.title.contains(query.trim(), ignoreCase = true) }
-            return MangasPage(filtered, false)
-        }
-        return MangasPage(mangas, hasNext(doc))
+        return MangasPage(mangas, mangas.isNotEmpty() && hasNext(doc, page))
     }
 
     private suspend fun listing(page: Int, sort: String): MangasPage {
@@ -69,11 +65,14 @@ abstract class Luvyaa : KeiSource() {
             val home = client.get(baseUrl, Fetch.DOCUMENT).asJsoup()
             return MangasPage(parseCards(home), false)
         }
-        return MangasPage(mangas, hasNext(doc))
+        return MangasPage(mangas, hasNext(doc, page))
     }
 
-    private fun hasNext(doc: Document): Boolean =
-        doc.select("a[href*=page=]").any { it.text().contains("Berikut", true) || it.text().contains("Next", true) || it.attr("rel") == "next" }
+    private fun hasNext(doc: Document, page: Int): Boolean =
+        doc.select("a[href*=page=]").any { a ->
+            a.text().contains("Berikut", true) || a.text().contains("Next", true) || a.attr("rel") == "next" ||
+                PAGE_PARAM.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()?.let { it > page } == true
+        }
 
     /** Semua kartu komik = anchor ke /komik/<id> yang punya judul/cover. */
     private fun parseCards(doc: Document): List<SManga> {
@@ -201,6 +200,7 @@ abstract class Luvyaa : KeiSource() {
         private val KOMIK_PATH = Regex("""/komik/([A-Za-z0-9_-]+)/?""")
         private val BACA_PATH = Regex("""/baca/([A-Za-z0-9_-]+)/?""")
         private val CHAPTER_NUMBER = Regex("""(?:Ch\.?|Chapter)\s*([\d.]+)""", RegexOption.IGNORE_CASE)
+        private val PAGE_PARAM = Regex("""[?&]page=(\d+)""")
         private val IMAGE_URL = Regex("""https?://[^\s"'\\<>]+?\.(?:jpe?g|png|webp)(?:\?[^\s"'\\<>]*)?""", RegexOption.IGNORE_CASE)
         private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp)(\?|$)""", RegexOption.IGNORE_CASE)
     }
