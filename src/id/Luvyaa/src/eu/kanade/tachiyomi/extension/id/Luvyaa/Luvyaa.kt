@@ -242,7 +242,7 @@ abstract class Luvyaa : KeiSource() {
                 listOf("data-src", "data-lazy-src", "data-chapter-page", "src").map { img.attr(it) } +
                     img.attr("srcset").split(',').map { it.trim().substringBefore(' ') }
             }
-            // Unescape dulu: JSON/RSC SSR menyimpan URL sebagai https:\/\/... 
+                        // Unescape dulu: JSON/RSC SSR menyimpan URL ter-escape.
             val html = doc.html()
                 .replace("\\/", "/")
                 .replace("\\u0026", "&")
