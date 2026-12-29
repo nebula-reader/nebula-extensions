@@ -180,15 +180,70 @@ abstract class Luvyaa : KeiSource() {
         if (doc.body()?.text()?.contains("Chapter Terkunci", true) == true) {
             throw Exception("Chapter terkunci di Luvyaa (timer/koin/VIP), coba lagi nanti")
         }
-        val fromImg = doc.select("img").mapNotNull { it.imageUrl() }
-        val fromJson = IMAGE_URL.findAll(doc.html())
-            .map { it.value.replace("\\/", "/").replace("\\u0026", "&") }
-            .toList()
-        val urls = (fromImg + fromJson)
-            .filter { u -> IMAGE_EXT.containsMatchIn(u) && !u.contains("logo", true) && !u.contains("avatar", true) }
-            .distinct()
+        // og:image halaman baca adalah kartu promosi chapter (logo LUVYAA,
+        // judul, nomor chapter tertanam), BUKAN panel. Dulu filter hanya
+        // menerima URL absolut berakhiran .jpg/.png/.webp, jadi panel yang
+        // URL-nya ter-escape di JSON SSR, relatif, tanpa ekstensi, .avif,
+        // atau lewat image optimizer (/_next/image?url=...) ikut terbuang
+        // dan reader cuma menampilkan kartu itu (1/1 halaman).
+        val ogImage = doc.selectFirst("meta[property=og:image]")?.attr("content")
+            ?.let { normalizeImageUrl(it) }
+        val fromImg = doc.select("img").flatMap { img ->
+            listOf("data-src", "data-lazy-src", "src").map { img.attr(it) } +
+                img.attr("srcset").split(',').map { it.trim().substringBefore(' ') }
+        }
+        // Unescape dulu: JSON/RSC SSR menyimpan URL sebagai https:\/\/...
+        // dan & sebagai \u0026, regex URL tidak akan cocok sebelum ini.
+        val html = doc.html()
+            .replace("\\/", "/")
+            .replace("\\u0026", "&")
+            .replace("&amp;", "&")
+        val fromJson = IMAGE_URL.findAll(html).map { it.value }.toList() +
+            RELATIVE_IMAGE_URL.findAll(html).map { it.value }.toList()
+        val candidates = (fromImg + fromJson)
+            .mapNotNull { normalizeImageUrl(it) }
+            .filter { u ->
+                u != ogImage &&
+                    !u.contains("logo", true) && !u.contains("avatar", true) &&
+                    !u.contains("icon", true) && !u.contains("/api/og", true) &&
+                    !u.contains("og-image", true) && !u.contains("og_image", true)
+            }
+            .distinctBy { it.substringBefore('?') }
+        // Panel chapter ada di /uploads/ (atau storage sejenis); kalau grup
+        // itu cukup banyak, pakai itu saja supaya cover/kartu lain di
+        // halaman tidak ikut masuk reader.
+        val uploads = candidates.filter { "/uploads/" in it || "/storage/" in it }
+        val urls = if (uploads.size >= 2) uploads else candidates
         if (urls.isEmpty()) throw Exception("Gambar chapter tidak ditemukan, mungkin perlu login di situs Luvyaa")
         return urls.mapIndexed { i, u -> Page(i, imageUrl = u) }
+    }
+
+    /**
+     * Normalisasi URL gambar panel: absolutkan path relatif, bongkar
+     * image optimizer (/_next/image?url=<encoded>) ke URL aslinya, dan
+     * terima gambar tanpa ekstensi selama path-nya /uploads/ atau
+     * /storage/. Mengembalikan null untuk bukan-gambar.
+     */
+    private fun normalizeImageUrl(raw: String): String? {
+        var u = raw.trim().trim('"', '\'')
+        if (u.isEmpty() || u.startsWith("data:")) return null
+        if (u.startsWith("//")) u = "https:$u"
+        if (u.startsWith("/")) u = baseUrl + u
+        if (!u.startsWith("http")) return null
+        // /_next/image?url=https%3A%2F%2F...%2Fpanel.webp&w=1080&q=75
+        if ("/_next/image" in u) {
+            val encoded = u.substringAfter("url=", "").substringBefore('&')
+            if (encoded.isNotEmpty()) {
+                u = runCatching {
+                    java.net.URLDecoder.decode(encoded, "UTF-8")
+                }.getOrDefault(u)
+                if (u.startsWith("/")) u = baseUrl + u
+            }
+        }
+        val path = u.substringBefore('?')
+        val isImage = IMAGE_EXT.containsMatchIn(path) ||
+            "/uploads/" in path || "/storage/" in path
+        return u.takeIf { isImage }
     }
 
     override fun getMangaUrl(manga: SManga): String =
@@ -222,7 +277,8 @@ abstract class Luvyaa : KeiSource() {
         private val BACA_PATH = Regex("""/baca/([A-Za-z0-9_-]+)/?""")
         private val CHAPTER_NUMBER = Regex("""(?:Ch\.?|Chapter)\s*([\d.]+)""", RegexOption.IGNORE_CASE)
         private val PAGE_PARAM = Regex("""[?&]page=(\d+)""")
-        private val IMAGE_URL = Regex("""https?://[^\s"'\\<>]+?\.(?:jpe?g|png|webp)(?:\?[^\s"'\\<>]*)?""", RegexOption.IGNORE_CASE)
-        private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp)(\?|$)""", RegexOption.IGNORE_CASE)
+        private val IMAGE_URL = Regex("""https?://[^\s"'\\<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'\\<>]*)?""", RegexOption.IGNORE_CASE)
+        private val RELATIVE_IMAGE_URL = Regex("""(?<![\w.-])/(?:uploads|storage)/[^\s"'\\<>]+""", RegexOption.IGNORE_CASE)
+        private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp|avif)$""", RegexOption.IGNORE_CASE)
     }
 }
