@@ -198,8 +198,10 @@ abstract class Luvyaa : KeiSource() {
         // menurun; urutkan menurun nomor supaya chapter 1 paling bawah.
         // Chapter tanpa nomor ditaruh paling bawah, urutan situs dipertahankan.
         return chapters.sortedWith(
-            compareBy<SChapter> { it.number.isNaN() }
-                .thenByDescending { if (it.number.isNaN()) Double.NEGATIVE_INFINITY else it.number },
+            compareBy<SChapter> { it.number?.isNaN() != false }
+                .thenByDescending {
+                    it.number?.takeIf { n -> !n.isNaN() } ?: Double.NEGATIVE_INFINITY
+                },
         )
     }
 
