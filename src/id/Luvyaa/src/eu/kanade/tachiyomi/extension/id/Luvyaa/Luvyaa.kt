@@ -441,6 +441,10 @@ abstract class Luvyaa : KeiSource() {
                                     slices: new Map(),
                                     canvases: new Map(),
                                     normal: new Map(),
+                                    captures: new Map(),
+                                    capturing: new Set(),
+                                    captureFailed: 0,
+                                    dataCache: new Map(),
                                     nat: {},
                                     expected: 0,
                                     expectedAt: 0,
@@ -776,6 +780,131 @@ abstract class Luvyaa : KeiSource() {
                                     S.tainted = true;
                                 }
                             });
+
+                            // Tangkap hasil render DOM per panel (SVG foreignObject):
+                            // browser sendiri yang merakit panel teracak, jadi tidak
+                            // perlu menebak mapping potongan/canvas/seed situs.
+                            const fetchData = (url) => {
+                                if (!S.dataCache.has(url)) {
+                                    S.dataCache.set(url, fetch(url, { credentials: 'include' })
+                                        .then(r => r.ok ? r.blob() : null)
+                                        .then(b => b ? new Promise(res => {
+                                            const fr = new FileReader();
+                                            fr.onload = () => res(fr.result);
+                                            fr.onerror = () => res(null);
+                                            fr.readAsDataURL(b);
+                                        }) : null)
+                                        .catch(() => null));
+                                }
+                                return S.dataCache.get(url);
+                            };
+                            const captureRoot = async (root) => {
+                                const el = root.el;
+                                const r = root.r;
+                                const clone = el.cloneNode(true);
+                                const orig = [el, ...el.querySelectorAll('*')];
+                                const cloned = [clone, ...clone.querySelectorAll('*')];
+                                const jobs = [];
+                                orig.forEach((o, i) => {
+                                    const c = cloned[i];
+                                    if (!c || !c.style) return;
+                                    try { c.style.cssText = getComputedStyle(o).cssText; } catch (e) {}
+                                    c.removeAttribute('id');
+                                    if (c.tagName === 'IMG') {
+                                        const src = o.currentSrc || o.src;
+                                        c.removeAttribute('srcset');
+                                        c.removeAttribute('loading');
+                                        if (src && !src.startsWith('data:')) {
+                                            jobs.push(fetchData(src).then(d => { if (d) c.src = d; }));
+                                        }
+                                    }
+                                    if (c.tagName === 'CANVAS') {
+                                        try {
+                                            const im = document.createElement('img');
+                                            im.style.cssText = c.style.cssText;
+                                            im.src = o.toDataURL('image/jpeg', 0.9);
+                                            c.replaceWith(im);
+                                        } catch (e) { S.tainted = true; }
+                                    }
+                                    let bg = '';
+                                    try { bg = getComputedStyle(o).backgroundImage || ''; } catch (e) {}
+                                    const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+                                    if (m && !m[1].startsWith('data:')) {
+                                        const abs = absUrl(m[1]);
+                                        if (abs) jobs.push(fetchData(abs).then(d => {
+                                            if (d) c.style.backgroundImage = 'url("' + d + '")';
+                                        }));
+                                    }
+                                });
+                                clone.querySelectorAll('script,iframe,video,button').forEach(n => n.remove());
+                                clone.querySelectorAll('a').forEach(n => n.removeAttribute('href'));
+                                await Promise.all(jobs);
+                                clone.style.margin = '0';
+                                clone.style.left = '0';
+                                clone.style.top = '0';
+                                clone.style.transform = 'none';
+                                clone.style.transition = 'none';
+                                clone.style.width = r.width + 'px';
+                                clone.style.height = r.height + 'px';
+                                clone.style.overflow = 'hidden';
+                                const html = new XMLSerializer().serializeToString(clone);
+                                const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + r.width +
+                                    '" height="' + r.height + '"><foreignObject width="100%" height="100%">' +
+                                    '<div xmlns="http://www.w3.org/1999/xhtml" style="margin:0;padding:0;width:' +
+                                    r.width + 'px;height:' + r.height + 'px;overflow:hidden;background:#fff">' +
+                                    html + '</div></foreignObject></svg>';
+                                const url = URL.createObjectURL(
+                                    new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+                                try {
+                                    const im = await new Promise((res, rej) => {
+                                        const i = new Image();
+                                        i.onload = () => res(i);
+                                        i.onerror = rej;
+                                        i.src = url;
+                                    });
+                                    const scale = Math.min(2, 1080 / r.width);
+                                    const out = document.createElement('canvas');
+                                    out.width = Math.round(r.width * scale);
+                                    out.height = Math.round(r.height * scale);
+                                    const ctx = out.getContext('2d');
+                                    ctx.fillStyle = '#fff';
+                                    ctx.fillRect(0, 0, out.width, out.height);
+                                    ctx.drawImage(im, 0, 0, out.width, out.height);
+                                    return out.toDataURL('image/jpeg', 0.87);
+                                } finally {
+                                    URL.revokeObjectURL(url);
+                                }
+                            };
+                            const roots = [];
+                            document.querySelectorAll('div,figure,section,article,li').forEach(el => {
+                                if (el.closest(badBox)) return;
+                                const r = el.getBoundingClientRect();
+                                if (r.width < window.innerWidth * 0.75) return;
+                                if (r.height < 300 || r.height > 6000) return;
+                                if (!el.querySelector('img,canvas')) return;
+                                roots.push({ el: el, r: r, top: r.top + offY });
+                            });
+                            const leafRoots = roots.filter(a => !roots.some(b =>
+                                b !== a && a.el.contains(b.el) && b.r.height >= a.r.height * 0.7));
+                            leafRoots.forEach(root => {
+                                const key = Math.round(root.top / 50);
+                                if (S.captures.has(key) || S.capturing.has(key)) return;
+                                if (root.r.top > vh * 1.5) return;
+                                const imgs = Array.from(root.el.querySelectorAll('img'));
+                                if (imgs.length && imgs.some(i => !i.complete || !i.naturalWidth)) return;
+                                S.capturing.add(key);
+                                captureRoot(root).then(d => {
+                                    S.capturing.delete(key);
+                                    if (d && d.length > 20000) {
+                                        S.captures.set(key, { dy: root.top, dh: root.r.height, data: d });
+                                    } else {
+                                        S.captureFailed++;
+                                    }
+                                }).catch(() => {
+                                    S.capturing.delete(key);
+                                    S.captureFailed++;
+                                });
+                            });
                             // Rakit panel slice yang valid.
                             const slicePanels = [];
                             S.slices.forEach(group => {
@@ -818,13 +947,19 @@ abstract class Luvyaa : KeiSource() {
                             const normalPanels = Array.from(S.normal.entries())
                                 .sort((a, b) => a[1].dy - b[1].dy)
                                 .map(e => ({ dy: e[1].dy, bottom: e[1].dy + e[1].dh, value: 'img:' + e[0] }));
+                            const capturePanels = Array.from(S.captures.values())
+                                .sort((a, b) => a.dy - b.dy)
+                                .map(c => ({ dy: c.dy, bottom: c.dy + c.dh, value: 'canvas:' + c.data }));
                             let panels = dedupSlices;
                             if (canvasPanels.length > panels.length) panels = canvasPanels;
                             if (!S.mechanism && normalPanels.length > panels.length) panels = normalPanels;
+                            if (capturePanels.length > 0 && capturePanels.length >= panels.length) {
+                                panels = capturePanels;
+                            }
                             const count = panels.length;
                             const lastBottom = count
                                 ? Math.max.apply(null, panels.map(p => p.bottom)) : 0;
-                            const stateKey = count + '/' + S.slices.size + '/' + S.canvases.size +
+                            const stateKey = count + '/' + S.slices.size + '/' + S.canvases.size + '/' + S.captures.size + '/' + S.capturing.size +
                                 '/' + S.normal.size + '/' + scrollHeight;
                             if (stateKey !== S.lastKey) {
                                 S.lastKey = stateKey;
@@ -846,7 +981,7 @@ abstract class Luvyaa : KeiSource() {
                             // Lengkap hanya kalau: sampai bawah + stabil, atau jumlah panel
                             // mencapai perkiraan payload dan panel terakhir dekat akhir dokumen,
                             // atau dokumen pendek dan stabil. Tidak ada resolve parsial.
-                            const complete = count >= 1 && elapsed > 2500 && (
+                            const complete = count >= 1 && elapsed > 2500 && S.capturing.size === 0 && (
                                 (atBottom && bottomMs > 2500 && stableMs > 2500 && heightStableMs > 2500) ||
                                 (S.expected >= 5 && count >= S.expected && stableMs > 1000 &&
                                     lastBottom >= scrollHeight * 0.88) ||
@@ -854,6 +989,9 @@ abstract class Luvyaa : KeiSource() {
                             );
                             if (complete) return panels.map(p => p.value);
                             if (elapsed > 65000) {
+                                if (capturePanels.length && capturePanels.length >= panels.length) {
+                                    return capturePanels.map(p => p.value);
+                                }
                                 if (S.mechanism || S.tainted) {
                                     return ['incomplete:' + count + '/' + S.expected];
                                 }

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Luvyaa"
-    versionCode = 23
+    versionCode = 24
     contentWarning = ContentWarning.MIXED
 
     source {
