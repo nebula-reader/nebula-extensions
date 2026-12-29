@@ -21,10 +21,12 @@ import keiyoushi.utils.runWebView
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -46,6 +48,12 @@ import kotlin.time.Duration.Companion.seconds
 abstract class Luvyaa : KeiSource() {
 
     override val supportRelatedMangasBySearch = true
+
+    // Batasi request yang macet (mis. RSC/challenge) supaya reader tidak
+    // muter tanpa akhir; strategi berikutnya masih sempat jalan.
+    override fun OkHttpClient.Builder.configureClient() = apply {
+        callTimeout(30.seconds)
+    }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage =
         listing(page, "popular")
@@ -172,7 +180,7 @@ abstract class Luvyaa : KeiSource() {
 
     private fun parseChapters(doc: Document): List<SChapter> {
         val seen = mutableSetOf<String>()
-        return doc.select("a[href]").mapNotNull { a ->
+        val chapters = doc.select("a[href]").mapNotNull { a ->
             val href = a.absUrl("href").ifEmpty { a.attr("href") }
             val path = runCatching { href.toHttpUrl().encodedPath }.getOrNull() ?: return@mapNotNull null
             val id = BACA_PATH.matchEntire(path)?.groupValues?.get(1) ?: return@mapNotNull null
@@ -186,71 +194,95 @@ abstract class Luvyaa : KeiSource() {
                 this.number = number ?: Double.NaN
             }
         }
+        // Situs menaruh Chapter 1 / "Baca Ch. 1" paling atas sebelum daftar
+        // menurun; urutkan menurun nomor supaya chapter 1 paling bawah.
+        // Chapter tanpa nomor ditaruh paling bawah, urutan situs dipertahankan.
+        return chapters.sortedWith(
+            compareBy<SChapter> { it.number.isNaN() }
+                .thenByDescending { if (it.number.isNaN()) Double.NEGATIVE_INFINITY else it.number },
+        )
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val id = chapter.url.substringAfterLast('/').trim('/')
         val chapterUrl = "$baseUrl/baca/$id"
         // Halaman baca Luvyaa v7 adalah Next.js App Router: panel TIDAK ada
-        // sebagai <img> di HTML awal (ekstraksi crawler 2026-12-29 cuma
-        // dapat judul + blok komentar, robots.txt mengizinkan /api/ dan
-        // /uploads/). Panel dimuat dari payload RSC / di-render client,
-        // jadi HTML polos cuma berisi og:image kartu promosi chapter.
-        // Urutan strategi: payload RSC -> payload HTML -> regex HTML ->
-        // WebView (render client seperti browser).
-        val rscUrls = runCatching {
-            client.get("$chapterUrl?_rsc=", rscHeaders, Fetch.XHR)
-                .extractNextJs<JsonElement> { isChapterPayload(it) }
-                ?.let { collectImageUrls(it) }
-        }.getOrNull().orEmpty()
+        // sebagai <img> di HTML awal, dimuat dari payload RSC / render client.
+        // v1.6.16 macet muter di HP: strategi jalan berurutan tanpa timeout
+        // pendek (fetch RSC ?_rsc= kosong, fetch HTML lagi, lalu WebView poll
+        // 25 detik yang resolve dari <img> apa pun). Sekarang tiap strategi
+        // dibatasi waktu, RSC pakai bentuk terbukti template voratoon
+        // (URL polos + header RSC:1), WebView cuma resolve panel asli.
+        val rscUrls = withTimeoutOrNull(8.seconds) {
+            runCatching {
+                client.get(chapterUrl, rscHeaders, Fetch.XHR)
+                    .extractNextJs<JsonElement> { isChapterPayload(it) }
+                    ?.let { collectImageUrls(it) }
+            }.getOrNull()
+        }.orEmpty()
         if (rscUrls.isNotEmpty()) return rscUrls.toPages(chapterUrl)
 
-        val doc = client.get(chapterUrl, Fetch.DOCUMENT).asJsoup()
-        if (doc.body()?.text()?.contains("Chapter Terkunci", true) == true) {
-            throw Exception("Chapter terkunci di Luvyaa (timer/koin/VIP), coba lagi nanti")
+        val doc = withTimeoutOrNull(8.seconds) {
+            runCatching { client.get(chapterUrl, Fetch.DOCUMENT).asJsoup() }.getOrNull()
         }
-        val ogImage = doc.selectFirst("meta[property=og:image]")?.attr("content")
-            ?.let { normalizeImageUrl(it) }
+        if (doc != null) {
+            if (doc.body()?.text()?.contains("Chapter Terkunci", true) == true) {
+                throw Exception("Chapter terkunci di Luvyaa (timer/koin/VIP), coba lagi nanti")
+            }
+            val ogImage = doc.selectFirst("meta[property=og:image]")?.attr("content")
+                ?.let { normalizeImageUrl(it) }
 
-        val payloadUrls = runCatching {
-            doc.extractNextJs<JsonElement> { isChapterPayload(it) }
-                ?.let { collectImageUrls(it) }
-        }.getOrNull().orEmpty().filter { it != ogImage }
-        if (payloadUrls.isNotEmpty()) return payloadUrls.toPages(chapterUrl)
+            val payloadUrls = runCatching {
+                doc.extractNextJs<JsonElement> { isChapterPayload(it) }
+                    ?.let { collectImageUrls(it) }
+            }.getOrNull().orEmpty().filter { it != ogImage }
+            if (payloadUrls.isNotEmpty()) return payloadUrls.toPages(chapterUrl)
 
-        val fromImg = doc.select("img").flatMap { img ->
-            listOf("data-src", "data-lazy-src", "data-chapter-page", "src").map { img.attr(it) } +
-                img.attr("srcset").split(',').map { it.trim().substringBefore(' ') }
+            val fromImg = doc.select("img").flatMap { img ->
+                listOf("data-src", "data-lazy-src", "data-chapter-page", "src").map { img.attr(it) } +
+                    img.attr("srcset").split(',').map { it.trim().substringBefore(' ') }
+            }
+            // Unescape dulu: JSON/RSC SSR menyimpan URL sebagai https:\/\/... 
+            val html = doc.html()
+                .replace("\\/", "/")
+                .replace("\\u0026", "&")
+                .replace("&amp;", "&")
+            val fromJson = IMAGE_URL.findAll(html).map { it.value }.toList() +
+                RELATIVE_IMAGE_URL.findAll(html).map { it.value }.toList() +
+                NEXT_IMAGE_URL.findAll(html).map { it.value }.toList()
+            val candidates = cleanCandidates(fromImg + fromJson, ogImage)
+            // Panel ada di /uploads//storage/ atau lewat /_next/image; kalau
+            // grup itu cukup banyak, pakai itu saja supaya cover/kartu lain
+            // di halaman tidak ikut masuk reader.
+            val panels = candidates.filter {
+                "/uploads/" in it || "/storage/" in it || "/_next/image" in it
+            }
+            val urls = if (panels.size >= 2) panels else candidates
+            if (urls.isNotEmpty()) return urls.toPages(chapterUrl)
         }
-        // Unescape dulu: JSON/RSC SSR menyimpan URL sebagai https:\/\/...
-        // dan & sebagai \u0026, regex URL tidak akan cocok sebelum ini.
-        val html = doc.html()
-            .replace("\\/", "/")
-            .replace("\\u0026", "&")
-            .replace("&amp;", "&")
-        val fromJson = IMAGE_URL.findAll(html).map { it.value }.toList() +
-            RELATIVE_IMAGE_URL.findAll(html).map { it.value }.toList()
-        val candidates = cleanCandidates(fromImg + fromJson, ogImage)
-        // Panel chapter ada di /uploads/ (atau storage sejenis); kalau grup
-        // itu cukup banyak, pakai itu saja supaya cover/kartu lain di
-        // halaman tidak ikut masuk reader.
-        val uploads = candidates.filter { "/uploads/" in it || "/storage/" in it }
-        val urls = if (uploads.size >= 2) uploads else candidates
-        if (urls.isNotEmpty()) return urls.toPages(chapterUrl)
 
-        // Terakhir: render di WebView seperti browser, panel hasil fetch
-        // client akan muncul sebagai <img>.
+        // Terakhir: render di WebView seperti browser. Cuma resolve kalau
+        // sudah ada >=3 panel asli (atau >=1 setelah 6 detik), bukan <img>
+        // pertama (logo/cover/rekomendasi) seperti v1.6.16. Scroll pelan
+        // supaya panel lazy-load ikut termuat. Timeout 12 detik, bukan 25.
         val webUrls = try {
-            runWebView<List<String>>(timeout = 25.seconds) {
+            runWebView<List<String>>(timeout = 12.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
                 poll(500.milliseconds) {
                     evaluateJs(
                         """
                         (() => {
+                            if (!window.__nebulaStart) window.__nebulaStart = Date.now();
+                            window.scrollBy(0, window.innerHeight);
                             const imgs = Array.from(document.querySelectorAll('img'))
-                                .map(img => img.getAttribute('data-chapter-page') || img.currentSrc || img.src)
-                                .filter(src => src && src.startsWith('http'));
-                            return imgs.length > 0 ? Array.from(new Set(imgs)) : null;
+                                .map(img => img.getAttribute('data-chapter-page') || img.getAttribute('data-src') || img.currentSrc || img.src)
+                                .filter(src => src && src.startsWith('http') &&
+                                    (src.includes('/uploads/') || src.includes('/storage/') || src.includes('/_next/image')) &&
+                                    !src.includes('logo') && !src.includes('avatar') && !src.includes('icon'));
+                            const uniq = Array.from(new Set(imgs));
+                            if (uniq.length >= 3) return uniq;
+                            if (uniq.length >= 1 && Date.now() - window.__nebulaStart > 6000) return uniq;
+                            return null;
                         })()
                         """.trimIndent(),
                     ) { output ->
@@ -267,9 +299,9 @@ abstract class Luvyaa : KeiSource() {
                 loadUrl(chapterUrl)
             }
         } catch (_: WebViewTimeoutException) {
-            throw IOException("Selesaikan verifikasi di WebView lalu coba lagi")
+            throw IOException("Panel chapter Luvyaa tidak termuat, coba buka chapter ini di WebView")
         }
-        val cleaned = cleanCandidates(webUrls, ogImage)
+        val cleaned = cleanCandidates(webUrls, null)
         if (cleaned.isEmpty()) {
             throw Exception("Gambar chapter tidak ditemukan di Luvyaa, coba buka chapter ini di WebView")
         }
@@ -282,9 +314,13 @@ abstract class Luvyaa : KeiSource() {
     /** Objek payload Next.js yang memuat daftar panel chapter. */
     private fun isChapterPayload(element: JsonElement): Boolean {
         if (element !is JsonObject) return false
-        return element.entries.any { (key, value) ->
+        // Jangan collectImageUrls rekursif di predicate: extractNextJs
+        // memanggilnya untuk tiap objek payload, bisa sangat lambat.
+        fun hasImages(obj: JsonObject): Boolean = obj.entries.any { (key, value) ->
             key.lowercase() in IMAGE_KEYS && value is JsonArray && value.size >= 2
-        } || ("chapter" in element && collectImageUrls(element).size >= 2)
+        }
+        return hasImages(element) ||
+            (element["chapter"] as? JsonObject)?.let { hasImages(it) } == true
     }
 
     /** Kumpulkan semua string URL gambar dari payload, urut kemunculan. */
@@ -312,7 +348,9 @@ abstract class Luvyaa : KeiSource() {
                     !u.contains("og-image", true) && !u.contains("og_image", true) &&
                     !u.contains("/_next/static/", true)
             }
-            .distinctBy { it.substringBefore('?') }
+            // URL /_next/image dibedakan query-nya (path sama semua panel),
+            // URL lain cukup path-nya supaya varian ukuran tidak dobel.
+            .distinctBy { if ("/_next/image" in it) it else it.substringBefore('?') }
 
     private fun List<String>.toPages(chapterUrl: String): List<Page> =
         mapIndexed { i, u -> Page(i, url = chapterUrl, imageUrl = u) }
@@ -334,15 +372,13 @@ abstract class Luvyaa : KeiSource() {
         if (u.startsWith("uploads/") || u.startsWith("storage/")) u = "$baseUrl/$u"
         if (u.startsWith("/")) u = baseUrl + u
         if (!u.startsWith("http")) return null
-        // /_next/image?url=https%3A%2F%2F...%2Fpanel.webp&w=1080&q=75
+        // Panel lewat image optimizer dipertahankan apa adanya (satu origin
+        // dengan referer chapter, terbukti termuat di browser); membongkarnya
+        // ke URL origin bisa kena hotlink protection dan gambar macet.
+        // Lebar dinaikkan supaya panel tidak buram.
         if ("/_next/image" in u) {
-            val encoded = u.substringAfter("url=", "").substringBefore('&')
-            if (encoded.isNotEmpty()) {
-                u = runCatching {
-                    java.net.URLDecoder.decode(encoded, "UTF-8")
-                }.getOrDefault(u)
-                if (u.startsWith("/")) u = baseUrl + u
-            }
+            u = u.replace(Regex("""([?&]w=)\d+"""), "$1" + "1080")
+            return u
         }
         val path = u.substringBefore('?')
         val isImage = IMAGE_EXT.containsMatchIn(path) ||
@@ -384,6 +420,7 @@ abstract class Luvyaa : KeiSource() {
         private val PAGE_PARAM = Regex("""[?&]page=(\d+)""")
         private val IMAGE_URL = Regex("""https?://[^\s"'\\<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'\\<>]*)?""", RegexOption.IGNORE_CASE)
         private val RELATIVE_IMAGE_URL = Regex("""(?<![\w.-])/(?:uploads|storage)/[^\s"'\\<>]+""", RegexOption.IGNORE_CASE)
+        private val NEXT_IMAGE_URL = Regex("""(?:https?://[^\s"'\\<>]+)?/_next/image\?[^\s"'\\<>]+""", RegexOption.IGNORE_CASE)
         private val IMAGE_KEYS = setOf(
             "images", "image", "img", "pages", "pageimages", "panels",
             "imagelist", "imglist", "content", "chapterimages",
