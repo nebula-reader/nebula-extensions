@@ -20,6 +20,8 @@ import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -215,18 +217,28 @@ abstract class Luvyaa : KeiSource() {
         // 25 detik yang resolve dari <img> apa pun). Sekarang tiap strategi
         // dibatasi waktu, RSC pakai bentuk terbukti template voratoon
         // (URL polos + header RSC:1), WebView cuma resolve panel asli.
-        val rscUrls = withTimeoutOrNull(8.seconds) {
-            runCatching {
-                client.get(chapterUrl, rscHeaders, Fetch.XHR)
-                    .extractNextJs<JsonElement> { isChapterPayload(it) }
-                    ?.let { collectImageUrls(it) }
-            }.getOrNull()
-        }.orEmpty()
+        // RSC + HTML jalan BARENGAN (bukan berurutan): di HP 5 Mbps dua
+        // fetch berurutan 8+8 detik + WebView 12 detik terasa muter tanpa
+        // akhir. Sekarang total strategi jaringan maks ~6 detik.
+        val (rscUrls, doc) = coroutineScope {
+            val rscDeferred = async {
+                withTimeoutOrNull(6.seconds) {
+                    runCatching {
+                        client.get(chapterUrl, rscHeaders, Fetch.XHR)
+                            .extractNextJs<JsonElement> { isChapterPayload(it) }
+                            ?.let { collectImageUrls(it) }
+                    }.getOrNull()
+                }.orEmpty()
+            }
+            val docDeferred = async {
+                withTimeoutOrNull(6.seconds) {
+                    runCatching { client.get(chapterUrl, Fetch.DOCUMENT).asJsoup() }.getOrNull()
+                }
+            }
+            rscDeferred.await() to docDeferred.await()
+        }
         if (rscUrls.isNotEmpty()) return rscUrls.toPages(chapterUrl)
 
-        val doc = withTimeoutOrNull(8.seconds) {
-            runCatching { client.get(chapterUrl, Fetch.DOCUMENT).asJsoup() }.getOrNull()
-        }
         if (doc != null) {
             if (doc.body()?.text()?.contains("Chapter Terkunci", true) == true) {
                 throw Exception("Chapter terkunci di Luvyaa (timer/koin/VIP), coba lagi nanti")
@@ -244,7 +256,6 @@ abstract class Luvyaa : KeiSource() {
                 listOf("data-src", "data-lazy-src", "data-chapter-page", "src").map { img.attr(it) } +
                     img.attr("srcset").split(',').map { it.trim().substringBefore(' ') }
             }
-            // Unescape dulu: JSON/RSC SSR menyimpan URL ter-escape.
             val html = doc.html()
                 .replace("\\/", "/")
                 .replace("\\u0026", "&")
@@ -253,9 +264,6 @@ abstract class Luvyaa : KeiSource() {
                 RELATIVE_IMAGE_URL.findAll(html).map { it.value }.toList() +
                 NEXT_IMAGE_URL.findAll(html).map { it.value }.toList()
             val candidates = cleanCandidates(fromImg + fromJson, ogImage)
-            // Panel ada di /uploads//storage/ atau lewat /_next/image; kalau
-            // grup itu cukup banyak, pakai itu saja supaya cover/kartu lain
-            // di halaman tidak ikut masuk reader.
             val panels = candidates.filter {
                 "/uploads/" in it || "/storage/" in it || "/_next/image" in it
             }
@@ -268,7 +276,7 @@ abstract class Luvyaa : KeiSource() {
         // pertama (logo/cover/rekomendasi) seperti v1.6.16. Scroll pelan
         // supaya panel lazy-load ikut termuat. Timeout 12 detik, bukan 25.
         val webUrls = try {
-            runWebView<List<String>>(timeout = 12.seconds) {
+            runWebView<List<String>>(timeout = 15.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
                 poll(500.milliseconds) {
                     evaluateJs(
@@ -276,14 +284,36 @@ abstract class Luvyaa : KeiSource() {
                         (() => {
                             if (!window.__nebulaStart) window.__nebulaStart = Date.now();
                             window.scrollBy(0, window.innerHeight);
-                            const imgs = Array.from(document.querySelectorAll('img'))
-                                .map(img => img.getAttribute('data-chapter-page') || img.getAttribute('data-src') || img.currentSrc || img.src)
-                                .filter(src => src && src.startsWith('http') &&
-                                    (src.includes('/uploads/') || src.includes('/storage/') || src.includes('/_next/image')) &&
-                                    !src.includes('logo') && !src.includes('avatar') && !src.includes('icon'));
-                            const uniq = Array.from(new Set(imgs));
+                            const out = [];
+                            const push = (src) => { if (src) out.push(src); };
+                            document.querySelectorAll('img').forEach(img => {
+                                push(img.getAttribute('data-chapter-page'));
+                                push(img.getAttribute('data-src'));
+                                push(img.getAttribute('data-lazy-src'));
+                                push(img.currentSrc);
+                                push(img.src);
+                                const ss = img.getAttribute('srcset');
+                                if (ss) push(ss.split(',')[0].trim().split(' ')[0]);
+                            });
+                            document.querySelectorAll('[style*="background"]').forEach(el => {
+                                const m = (el.getAttribute('style') || '').match(/url\(["']?([^"')]+)["']?\)/);
+                                if (m) push(m[1]);
+                            });
+                            // Panel yang dimuat JS/API tetap tercatat sebagai resource,
+                            // walau DOM-nya bukan <img> biasa (canvas/background/dll).
+                            try {
+                                performance.getEntriesByType('resource').forEach(r => push(r.name));
+                            } catch (e) {}
+                            const uniq = Array.from(new Set(out.map(src => {
+                                try { return new URL(src, location.href).href; } catch (e) { return null; }
+                            }).filter(src => src && src.startsWith('http') &&
+                                (src.includes('/uploads/') || src.includes('/storage/') ||
+                                 src.includes('/_next/image') ||
+                                 /\.(jpe?g|png|webp|avif)(\?|$)/i.test(src)) &&
+                                !src.includes('logo') && !src.includes('avatar') &&
+                                !src.includes('icon') && !src.includes('/api/og'))));
                             if (uniq.length >= 3) return uniq;
-                            if (uniq.length >= 1 && Date.now() - window.__nebulaStart > 6000) return uniq;
+                            if (uniq.length >= 1 && Date.now() - window.__nebulaStart > 5000) return uniq;
                             return null;
                         })()
                         """.trimIndent(),
