@@ -274,6 +274,15 @@ abstract class Luvyaa : KeiSource() {
             // tidak ada, lanjut ke WebView.
             val urls = selectPanelGroup(panels, trusted = false)
             if (urls.isNotEmpty()) return urls.toPages(chapterUrl)
+            // Panel bisa di-host CDN eksternal (bukan /uploads//storage/):
+            // terima grup sefolder terbesar dari semua kandidat hanya kalau
+            // koheren mayoritas, supaya foto komentar/rekomendasi (tersebar
+            // folder) tidak ikut tampil seperti v1.6.18.
+            val largestGroup = candidates.groupBy { panelFolder(it) }
+                .values.maxByOrNull { it.size }.orEmpty()
+            if (largestGroup.size >= 5 && largestGroup.size * 2 >= candidates.size) {
+                return largestGroup.toPages(chapterUrl)
+            }
         }
 
         // Terakhir: render di WebView seperti browser. v1.6.18 mengumpulkan
@@ -286,7 +295,7 @@ abstract class Luvyaa : KeiSource() {
         // ketemu), supaya chapter tidak terpotong dan foto random tidak
         // ikut. Hasil akhir tetap disaring selectPanelGroup di Kotlin.
         val webUrls = try {
-            runWebView<List<String>>(timeout = 15.seconds) {
+            runWebView<List<String>>(timeout = 16.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
                 poll(400.milliseconds) {
                     evaluateJs(
@@ -297,40 +306,88 @@ abstract class Luvyaa : KeiSource() {
                                 window.__nebulaSeen = new Map();
                                 window.__nebulaLast = -1;
                                 window.__nebulaStable = 0;
+                                window.__nebulaPass = 0;
                             }
-                            window.scrollBy(0, window.innerHeight * 2);
+                            const elapsed = Date.now() - window.__nebulaStart;
                             const badBox = 'header,footer,nav,aside,' +
                                 '[class*="comment" i],[class*="komentar" i],' +
                                 '[class*="diskusi" i],[class*="discussion" i],' +
                                 '[class*="recommend" i],[class*="related" i],' +
                                 '[class*="rekomendasi" i]';
+                            const badWord = ['logo','avatar','icon','/api/og','comment','komentar',
+                                'banner','promo','recommend','related','sponsor',
+                                'profile','wallpaper'];
+                            const looksImage = (low) =>
+                                low.includes('/uploads/') || low.includes('/storage/') ||
+                                low.includes('/_next/image') ||
+                                /\.(jpe?g|png|webp|avif)(\?|$)/.test(low);
+                            const add = (src) => {
+                                if (!src) return;
+                                let abs;
+                                try { abs = new URL(src, location.href).href; }
+                                catch (e) { return; }
+                                if (!abs.startsWith('http')) return;
+                                const low = abs.toLowerCase();
+                                if (badWord.some(k => low.includes(k))) return;
+                                if (!window.__nebulaSeen.has(abs)) {
+                                    window.__nebulaSeen.set(abs, true);
+                                }
+                            };
+                            // v1.6.19 nol panel lolos: syarat lebar >=65% +
+                            // naturalWidth >=400 + scroll 2 layar/400ms terlalu
+                            // ketat/cepat, panel lazy belum termuat sudah
+                            // terlewat. Sekarang scroll pelan, syarat ukuran
+                            // dilonggarkan, dan fase cadangan setelah 7 detik.
                             document.querySelectorAll('img').forEach(img => {
                                 if (img.closest(badBox)) return;
                                 const tagged = img.getAttribute('data-chapter-page');
-                                const src = tagged || img.getAttribute('data-src') ||
+                                const lazy = img.getAttribute('data-src') ||
                                     img.getAttribute('data-lazy-src') ||
-                                    img.currentSrc || img.src;
+                                    img.getAttribute('data-original');
+                                const srcset = (img.getAttribute('srcset') || '')
+                                    .split(',')[0].trim().split(' ')[0];
+                                const src = tagged || lazy || img.currentSrc ||
+                                    img.src || srcset;
                                 if (!src) return;
-                                const r = img.getBoundingClientRect();
-                                // Panel reader tampil hampir selebar layar;
-                                // foto komentar/cover rekomendasi jauh lebih kecil.
-                                if (!tagged && r.width < window.innerWidth * 0.65) return;
-                                if (img.naturalWidth && img.naturalWidth < 400) return;
                                 let abs;
                                 try { abs = new URL(src, location.href).href; }
                                 catch (e) { return; }
                                 const low = abs.toLowerCase();
-                                if (!abs.startsWith('http')) return;
-                                if (!(low.includes('/uploads/') || low.includes('/storage/') ||
-                                      low.includes('/_next/image') ||
-                                      /\.(jpe?g|png|webp|avif)(\?|$)/.test(low))) return;
-                                if (['logo','avatar','icon','/api/og','comment','komentar',
-                                     'banner','promo','recommend','related','sponsor',
-                                     'profile','wallpaper'].some(k => low.includes(k))) return;
-                                if (!window.__nebulaSeen.has(abs)) {
-                                    window.__nebulaSeen.set(abs, true);
-                                }
+                                if (!looksImage(low) && !tagged && !lazy) return;
+                                const r = img.getBoundingClientRect();
+                                const wide = r.width >= window.innerWidth * 0.45;
+                                const bigNatural = img.naturalWidth >= 600;
+                                const lazyWide = (tagged || lazy) &&
+                                    r.width >= window.innerWidth * 0.3;
+                                if (!wide && !bigNatural && !lazyWide) return;
+                                if (img.naturalWidth > 0 && img.naturalWidth < 250 &&
+                                    !tagged) return;
+                                add(src);
                             });
+                            if (elapsed > 7000) {
+                                document.querySelectorAll('div,section,figure').forEach(el => {
+                                    if (el.closest(badBox)) return;
+                                    const r = el.getBoundingClientRect();
+                                    if (r.width < window.innerWidth * 0.45) return;
+                                    const bg = getComputedStyle(el).backgroundImage || '';
+                                    const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+                                    if (m && looksImage(m[1].toLowerCase())) add(m[1]);
+                                });
+                                try {
+                                    performance.getEntriesByType('resource').forEach(e => {
+                                        if (looksImage(e.name.toLowerCase())) add(e.name);
+                                    });
+                                } catch (e) {}
+                            }
+                            const atBottom = window.innerHeight + window.scrollY >=
+                                document.body.scrollHeight - 50;
+                            if (elapsed > 800 && !atBottom) {
+                                window.scrollBy(0, window.innerHeight * 0.85);
+                            } else if (atBottom && window.__nebulaSeen.size < 3 &&
+                                window.__nebulaPass === 0 && elapsed > 3000) {
+                                window.__nebulaPass = 1;
+                                window.scrollTo(0, 0);
+                            }
                             const uniq = Array.from(window.__nebulaSeen.keys());
                             if (uniq.length === window.__nebulaLast) {
                                 window.__nebulaStable++;
@@ -338,9 +395,10 @@ abstract class Luvyaa : KeiSource() {
                                 window.__nebulaLast = uniq.length;
                                 window.__nebulaStable = 0;
                             }
-                            const elapsed = Date.now() - window.__nebulaStart;
-                            if (uniq.length >= 3 && window.__nebulaStable >= 4) return uniq;
-                            if (uniq.length >= 1 && elapsed > 10000) return uniq;
+                            if (uniq.length >= 3 && window.__nebulaStable >= 5 &&
+                                elapsed > 4000) return uniq;
+                            if (uniq.length >= 1 && elapsed > 12000) return uniq;
+                            if (elapsed > 13500) return uniq;
                             return null;
                         })()
                         """.trimIndent(),
@@ -352,7 +410,7 @@ abstract class Luvyaa : KeiSource() {
                                 }
                             }
                         }.getOrNull()
-                        if (!list.isNullOrEmpty()) resolve(list)
+                        if (list != null) resolve(list)
                     }
                 }
                 loadUrl(chapterUrl)
@@ -362,7 +420,7 @@ abstract class Luvyaa : KeiSource() {
         }
         val cleaned = selectPanelGroup(cleanCandidates(webUrls, null), trusted = false)
         if (cleaned.isEmpty()) {
-            throw Exception("Gambar chapter tidak ditemukan di Luvyaa, coba buka chapter ini di WebView")
+            throw IOException("Panel chapter Luvyaa tidak termuat, coba buka chapter ini di WebView")
         }
         return cleaned.toPages(chapterUrl)
     }
@@ -370,33 +428,50 @@ abstract class Luvyaa : KeiSource() {
     private val rscHeaders: Headers
         get() = headers.newBuilder().set("RSC", "1").build()
 
+    private fun looksImageUrl(value: String): Boolean {
+        val low = value.lowercase()
+        return "/uploads/" in low || "/storage/" in low || "/_next/image" in low ||
+            IMAGE_EXT.containsMatchIn(low.substringBefore('?'))
+    }
+
     /** Objek payload Next.js yang memuat daftar panel chapter. */
     private fun isChapterPayload(element: JsonElement): Boolean {
         if (element !is JsonObject) return false
         // Jangan collectImageUrls rekursif di predicate: extractNextJs
         // memanggilnya untuk tiap objek payload, bisa sangat lambat.
+        // v1.6.19 payload kosong di HP: array panel mungkin bukan di key
+        // images/pages/panels, jadi array string URL gambar >=5 di key
+        // apa pun (img/content/data/dll) juga diterima; koherensi folder
+        // tetap disaring di collectImageUrls.
         fun hasImages(obj: JsonObject): Boolean = obj.entries.any { (key, value) ->
-            key.lowercase() in IMAGE_KEYS && value is JsonArray && value.size >= 2
+            value is JsonArray && value.size >= 2 && (
+                key.lowercase() in IMAGE_KEYS ||
+                    value.take(20).count { item ->
+                        (item as? JsonPrimitive)?.takeIf { it.isString }
+                            ?.content?.let { looksImageUrl(it) } == true
+                    } >= 5
+                )
         }
         return hasImages(element) ||
             (element["chapter"] as? JsonObject)?.let { hasImages(it) } == true
     }
 
     /**
-     * Ambil HANYA array panel dari payload (key images/pages/panels/dll),
-     * bukan semua string URL gambar di objek yang sama. Objek chapter di
-     * payload Next.js juga memuat cover, rekomendasi, dan gambar
-     * komentar/diskusi; mengumpulkannya semua (v1.6.18) membuat foto
-     * random tampil sebagai halaman reader. Array panel terbesar yang
-     * dipakai, urut kemunculan dipertahankan.
+     * Ambil array panel dari payload, bukan semua string URL gambar di
+     * objek yang sama. Objek chapter di payload Next.js juga memuat
+     * cover, rekomendasi, dan gambar komentar/diskusi; mengumpulkannya
+     * semua (v1.6.18) membuat foto random tampil sebagai halaman reader.
+     * Array di key panel tepercaya dipakai apa adanya; array di key lain
+     * hanya diterima kalau grup sefoldernya koheren mayoritas.
      */
     private fun collectImageUrls(element: JsonElement): List<String> {
-        val arrays = mutableListOf<List<String>>()
+        val arrays = mutableListOf<Pair<List<String>, Boolean>>()
         fun urlsOf(array: JsonArray): List<String> = array.flatMap { item ->
             when (item) {
                 is JsonPrimitive -> if (item.isString) listOf(item.content) else emptyList()
-                is JsonObject -> listOf("url", "src", "image", "path").mapNotNull { key ->
-                    (item[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                is JsonObject -> item.entries.mapNotNull { (_, value) ->
+                    (value as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?.takeIf { looksImageUrl(it) }
                 }
                 else -> emptyList()
             }
@@ -404,8 +479,13 @@ abstract class Luvyaa : KeiSource() {
         fun walk(node: JsonElement) {
             when (node) {
                 is JsonObject -> node.entries.forEach { (key, value) ->
-                    if (key.lowercase() in IMAGE_KEYS && value is JsonArray) {
-                        arrays += urlsOf(value)
+                    if (value is JsonArray) {
+                        val urls = urlsOf(value)
+                        val trusted = key.lowercase() in IMAGE_KEYS
+                        if (trusted || urls.count { looksImageUrl(it) } >= 3) {
+                            arrays += urls to trusted
+                        }
+                        value.forEach(::walk)
                     } else {
                         walk(value)
                     }
@@ -415,8 +495,17 @@ abstract class Luvyaa : KeiSource() {
             }
         }
         walk(element)
-        val best = arrays.maxByOrNull { it.size }.orEmpty()
-        return selectPanelGroup(cleanCandidates(best, null), trusted = true)
+        return arrays.mapNotNull { (urls, trusted) ->
+            val cleaned = cleanCandidates(urls, null)
+            if (cleaned.isEmpty()) {
+                null
+            } else if (trusted) {
+                selectPanelGroup(cleaned, trusted = true)
+            } else {
+                val group = selectPanelGroup(cleaned, trusted = false)
+                group.takeIf { it.size >= 5 && it.size * 2 >= cleaned.size }
+            }
+        }.maxByOrNull { it.size }.orEmpty()
     }
 
     /**
@@ -547,7 +636,7 @@ abstract class Luvyaa : KeiSource() {
         // objek rekomendasi/komentar juga memakainya.
         private val IMAGE_KEYS = setOf(
             "images", "pages", "pageimages", "panels",
-            "imagelist", "imglist", "chapterimages",
+            "imagelist", "imglist", "chapterimages", "chapterpages", "pagelist",
         )
         private val IMAGE_EXT = Regex("""\.(?:jpe?g|png|webp|avif)$""", RegexOption.IGNORE_CASE)
     }
