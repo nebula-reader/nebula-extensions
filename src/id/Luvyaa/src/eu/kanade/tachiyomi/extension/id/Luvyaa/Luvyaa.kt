@@ -121,13 +121,19 @@ abstract class Luvyaa : KeiSource() {
             .build()
     }
 
-    /** Susun ulang potongan panel: format aspectPermille;dx,dw,sx,sw,sy,sh;... (permille). */
+    /** Susun ulang potongan panel: format aspectPermille;dx,dy,dw,dh,sx,sy,sw,sh;... (permille). */
     private fun descramble(bytes: ByteArray, spec: String): ByteArray? {
         val fields = spec.split(';')
         val aspect = fields.firstOrNull()?.toIntOrNull() ?: return null
         val rects = fields.drop(1).mapNotNull { part ->
             val v = part.split(',').mapNotNull { it.toIntOrNull() }
-            if (v.size == 6) v else null
+            when (v.size) {
+                // dx,dw,sx,sw,sy,sh (v1.6.22)
+                6 -> listOf(v[0], 0, v[1], 1000, v[2], v[4], v[3], v[5])
+                // dx,dy,dw,dh,sx,sy,sw,sh (v1.6.23)
+                8 -> v
+                else -> null
+            }
         }
         if (rects.size < 3 || aspect <= 0) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -150,16 +156,16 @@ abstract class Luvyaa : KeiSource() {
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         for (v in rects) {
             val srcRect = Rect(
-                (v[2].toLong() * src.width / 1000).toInt().coerceIn(0, src.width - 1),
-                (v[4].toLong() * src.height / 1000).toInt().coerceIn(0, src.height - 1),
-                ((v[2] + v[3]).toLong() * src.width / 1000).toInt().coerceIn(1, src.width),
-                ((v[4] + v[5]).toLong() * src.height / 1000).toInt().coerceIn(1, src.height),
+                (v[4].toLong() * src.width / 1000).toInt().coerceIn(0, src.width - 1),
+                (v[5].toLong() * src.height / 1000).toInt().coerceIn(0, src.height - 1),
+                ((v[4] + v[6]).toLong() * src.width / 1000).toInt().coerceIn(1, src.width),
+                ((v[5] + v[7]).toLong() * src.height / 1000).toInt().coerceIn(1, src.height),
             )
             val dstRect = RectF(
                 v[0].toFloat() * outW / 1000f,
-                0f,
-                (v[0] + v[1]).toFloat() * outW / 1000f,
-                outH.toFloat(),
+                v[1].toFloat() * outH / 1000f,
+                (v[0] + v[2]).toFloat() * outW / 1000f,
+                (v[1] + v[3]).toFloat() * outH / 1000f,
             )
             if (srcRect.width() > 0 && srcRect.height() > 0) {
                 canvas.drawBitmap(src, srcRect, dstRect, paint)
@@ -328,7 +334,15 @@ abstract class Luvyaa : KeiSource() {
         // Panel asli teracak potongannya; cuma DOM WebView yang tahu cara
         // merakitnya lagi, jadi WebView jalan duluan. Payload/HTML di bawah
         // cuma cadangan kalau WebView gagal (hasilnya bisa tetap teracak).
-        val webPages = runCatching { webViewPages(chapterUrl) }.getOrNull()
+        val webPages = try {
+            webViewPages(chapterUrl)
+        } catch (e: IOException) {
+            // Panel terdeteksi teracak tapi belum terkumpul semua:
+            // jangan jatuh ke payload mentah yang strip-nya acak.
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (!webPages.isNullOrEmpty()) return webPages
         // Halaman baca Luvyaa v7 adalah Next.js App Router: panel TIDAK ada
         // sebagai <img> di HTML awal, dimuat dari payload RSC / render client.
@@ -415,242 +429,452 @@ abstract class Luvyaa : KeiSource() {
      */
     private suspend fun webViewPages(chapterUrl: String): List<Page> {
         val results = try {
-            runWebView<List<String>>(timeout = 20.seconds) {
+            runWebView<List<String>>(timeout = 75.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
                 poll(300.milliseconds) {
                     evaluateJs(
                         """
-(() => {
-    if (!window.__nebulaStart) {
-        window.__nebulaStart = Date.now();
-        window.__nebulaSeen = new Map();
-        window.__nebulaSlices = new Map();
-        window.__nebulaNat = {};
-        window.__nebulaLastKey = '';
-        window.__nebulaStable = 0;
-    }
-    const elapsed = Date.now() - window.__nebulaStart;
-    const badBox = 'header,footer,nav,aside,' +
-        '[class*="comment" i],[class*="komentar" i],' +
-        '[class*="diskusi" i],[class*="discussion" i],' +
-        '[class*="recommend" i],[class*="related" i],' +
-        '[class*="rekomendasi" i]';
-    const badWord = ['logo','avatar','icon','/api/og','comment','komentar',
-        'banner','promo','recommend','related','sponsor',
-        'profile','wallpaper'];
-    const looksImage = (low) =>
-        low.includes('/uploads/') || low.includes('/storage/') ||
-        low.includes('/_next/image') ||
-        /\.(jpe?g|png|webp|avif)/.test(low.split('?')[0]);
-    const absUrl = (src) => {
-        try { return new URL(src, location.href).href; }
-        catch (e) { return null; }
-    };
-    const addNormal = (src) => {
-        const abs = absUrl(src);
-        if (!abs || !abs.startsWith('http')) return;
-        const low = abs.toLowerCase();
-        if (badWord.some(k => low.includes(k))) return;
-        if (!window.__nebulaSeen.has(abs)) window.__nebulaSeen.set(abs, true);
-    };
-    const natural = (url) => {
-        if (!window.__nebulaNat[url]) {
-            window.__nebulaNat[url] = { w: 0, h: 0 };
-            const im = new Image();
-            im.onload = () => {
-                window.__nebulaNat[url] = { w: im.naturalWidth, h: im.naturalHeight };
-            };
-            im.src = url;
-        }
-        return window.__nebulaNat[url];
-    };
-    // Panel Luvyaa dirakit situs dari potongan vertikal gambar yang
-    // urutannya diacak di file aslinya (strip acak di reader v1.6.20/21).
-    // Di DOM potongan itu tampil utuh lewat background-position /
-    // clip-path / wrapper overflow-hidden, jadi mapping potongannya
-    // diambil dari DOM yang sudah terakit benar.
-    const addSlice = (url, dx, dy, dw, dh, sx, sw, sy, sh) => {
-        if (!url || dw < 15 || dh < 120) return;
-        if (!(sw > 0.01 && sw < 0.92)) return;
-        if (!(sx > -0.02 && sx < 1 && sy > -0.02 && sy < 1)) return;
-        if (!(sh > 0.01 && sh <= 1.02)) return;
-        const key = url + '|' + Math.round(dy / 40) + '|' + Math.round(dh / 40);
-        if (!window.__nebulaSlices.has(key)) {
-            window.__nebulaSlices.set(key, { url: url, dy: dy, dh: dh, parts: new Map() });
-        }
-        const group = window.__nebulaSlices.get(key);
-        group.parts.set(Math.round(dx / 4), {
-            dx: dx, dw: dw,
-            sx: Math.max(0, sx), sw: Math.min(1, sw),
-            sy: Math.max(0, sy), sh: Math.min(1, sh)
-        });
-    };
-    const parseLen = (tok, basis) => {
-        if (!tok) return null;
-        tok = tok.trim();
-        if (tok.endsWith('px')) return parseFloat(tok);
-        if (tok.endsWith('%')) return basis * parseFloat(tok) / 100;
-        const n = parseFloat(tok);
-        return isNaN(n) ? null : n;
-    };
-    document.querySelectorAll('div,span,figure,section,a').forEach(el => {
-        if (el.closest(badBox)) return;
-        const cs = getComputedStyle(el);
-        const bg = cs.backgroundImage || '';
-        const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
-        if (!m) return;
-        const url = absUrl(m[1]);
-        if (!url || !looksImage(url.toLowerCase())) return;
-        const r = el.getBoundingClientRect();
-        if (r.width < 15 || r.height < 120) return;
-        if (r.width > window.innerWidth * 1.05) return;
-        const nat = natural(url);
-        let bgW = null, bgH = null;
-        const size = (cs.backgroundSize || '').trim().split(/\s+/);
-        if (size[0] === 'cover' || size[0] === 'contain') {
-            if (!nat.w) return;
-            const scale = size[0] === 'cover'
-                ? Math.max(r.width / nat.w, r.height / nat.h)
-                : Math.min(r.width / nat.w, r.height / nat.h);
-            bgW = nat.w * scale; bgH = nat.h * scale;
-        } else {
-            bgW = parseLen(size[0], r.width);
-            bgH = size.length > 1 ? parseLen(size[1], r.height) : null;
-            if (bgW && !bgH && nat.w) bgH = bgW * nat.h / nat.w;
-            if (!bgW && bgH && nat.w) bgW = bgH * nat.w / nat.h;
-            if (!bgW && nat.w) { bgW = nat.w; bgH = nat.h; }
-        }
-        if (!bgW || !bgH) return;
-        const pos = (cs.backgroundPosition || '0px 0px').trim().split(/\s+/);
-        const posTok = (tok, basis, bgBasis) => {
-            if (!tok) return 0;
-            if (tok.endsWith('%')) return (basis - bgBasis) * parseFloat(tok) / 100;
-            if (tok === 'left' || tok === 'top') return 0;
-            if (tok === 'center') return (basis - bgBasis) / 2;
-            if (tok === 'right' || tok === 'bottom') return basis - bgBasis;
-            return parseFloat(tok) || 0;
-        };
-        const offX = posTok(pos[0], r.width, bgW);
-        const offY = posTok(pos.length > 1 ? pos[1] : '0px', r.height, bgH);
-        addSlice(url, r.left + window.scrollX, r.top + window.scrollY,
-            r.width, r.height, -offX / bgW, r.width / bgW, -offY / bgH, r.height / bgH);
-    });
-    document.querySelectorAll('img').forEach(img => {
-        if (img.closest(badBox)) return;
-        const src = img.getAttribute('data-src') || img.currentSrc || img.src;
-        const url = src ? absUrl(src) : null;
-        if (!url || !looksImage(url.toLowerCase())) return;
-        const r = img.getBoundingClientRect();
-        if (r.height < 120) return;
-        const cs = getComputedStyle(img);
-        const clip = (cs.clipPath || '').match(/inset\(([^)]+)\)/);
-        if (clip && r.width >= 15) {
-            const vals = clip[1].trim().split(/\s+/).map(v => parseFloat(v) || 0);
-            const top = vals[0] || 0;
-            const right = vals.length > 1 ? vals[1] : top;
-            const bottom = vals.length > 2 ? vals[2] : top;
-            const left = vals.length > 3 ? vals[3] : right;
-            addSlice(url, r.left + window.scrollX, r.top + window.scrollY,
-                r.width * (100 - left - right) / 100, r.height,
-                left / 100, (100 - left - right) / 100,
-                top / 100, (100 - top - bottom) / 100);
-            return;
-        }
-        const parent = img.parentElement;
-        if (parent && r.width > window.innerWidth * 0.5) {
-            const pr = parent.getBoundingClientRect();
-            const pcs = getComputedStyle(parent);
-            if ((pcs.overflow === 'hidden' || pcs.overflowX === 'hidden') &&
-                pr.width >= 15 && pr.width < r.width * 0.92 && pr.height >= 120) {
-                addSlice(url, pr.left + window.scrollX, pr.top + window.scrollY,
-                    pr.width, pr.height,
-                    (pr.left - r.left) / r.width, pr.width / r.width,
-                    (pr.top - r.top) / r.height, pr.height / r.height);
-                return;
-            }
-        }
-        const wide = r.width >= window.innerWidth * 0.45;
-        const bigNatural = img.naturalWidth >= 600;
-        if ((wide || bigNatural) && !(img.naturalWidth > 0 && img.naturalWidth < 250)) {
-            addNormal(src);
-        }
-    });
-    const canvases = [];
-    document.querySelectorAll('canvas').forEach(cv => {
-        if (cv.closest(badBox)) return;
-        const r = cv.getBoundingClientRect();
-        if (r.width >= window.innerWidth * 0.45 && r.height >= 200 && cv.width > 0) {
-            canvases.push({ el: cv, dy: r.top + window.scrollY, w: r.width, h: r.height });
-        }
-    });
-    canvases.sort((a, b) => a.dy - b.dy);
-    const slicePanels = [];
-    window.__nebulaSlices.forEach(group => {
-        const parts = Array.from(group.parts.values()).sort((a, b) => a.dx - b.dx);
-        if (parts.length < 3) return;
-        const minX = Math.min.apply(null, parts.map(p => p.dx));
-        const maxX = Math.max.apply(null, parts.map(p => p.dx + p.dw));
-        const panelW = maxX - minX;
-        if (panelW < window.innerWidth * 0.4) return;
-        const cover = parts.reduce((s, p) => s + p.dw, 0) / panelW;
-        if (cover < 0.85 || cover > 1.15) return;
-        const pm = (v) => Math.round(v * 1000);
-        const rects = parts.map(p => [
-            pm((p.dx - minX) / panelW), pm(p.dw / panelW),
-            pm(p.sx), pm(p.sw), pm(p.sy), pm(p.sh)
-        ].join(',')).join(';');
-        slicePanels.push({
-            dy: group.dy,
-            value: 'slice:' + group.url + '#nebula-slices=' +
-                pm(group.dh / panelW) + ';' + rects
-        });
-    });
-    slicePanels.sort((a, b) => a.dy - b.dy);
-    if (elapsed > 5000 && slicePanels.length === 0 && canvases.length === 0) {
-        try {
-            performance.getEntriesByType('resource').forEach(e => {
-                if (looksImage(e.name.toLowerCase())) addNormal(e.name);
-            });
-        } catch (e) {}
-    }
-    const atBottom = window.innerHeight + window.scrollY >=
-        document.body.scrollHeight - 50;
-    if (elapsed > 600 && !atBottom) {
-        window.scrollBy(0, window.innerHeight * 1.6);
-    }
-    const stateKey = slicePanels.length + '/' + canvases.length + '/' +
-        window.__nebulaSeen.size + '/' +
-        Array.from(window.__nebulaSlices.values())
-            .reduce((s, g) => s + g.parts.size, 0);
-    if (stateKey === window.__nebulaLastKey) {
-        window.__nebulaStable++;
-    } else {
-        window.__nebulaLastKey = stateKey;
-        window.__nebulaStable = 0;
-    }
-    const settled = window.__nebulaStable >= 3 && (atBottom || elapsed > 6000);
-    if (slicePanels.length >= 1 && settled && elapsed > 2500) {
-        return slicePanels.map(p => p.value);
-    }
-    if (canvases.length >= 1 && settled && elapsed > 4000) {
-        const out = [];
-        for (const c of canvases) {
-            try { out.push('canvas:' + c.el.toDataURL('image/jpeg', 0.85)); }
-            catch (e) {}
-        }
-        if (out.length) return out;
-    }
-    const normal = Array.from(window.__nebulaSeen.keys());
-    if (normal.length >= 1 && elapsed > 9000) {
-        return normal.map(u => 'img:' + u);
-    }
-    if (elapsed > 14000) {
-        if (slicePanels.length) return slicePanels.map(p => p.value);
-        if (normal.length) return normal.map(u => 'img:' + u);
-        return [];
-    }
-    return null;
-})()
+                        (() => {
+                            if (!window.__nebula) {
+                                window.__nebula = {
+                                    start: Date.now(),
+                                    slices: new Map(),
+                                    canvases: new Map(),
+                                    normal: new Map(),
+                                    nat: {},
+                                    expected: 0,
+                                    expectedAt: 0,
+                                    container: null,
+                                    mechanism: false,
+                                    tainted: false,
+                                    lastKey: '',
+                                    stableSince: Date.now(),
+                                    lastHeight: 0,
+                                    heightSince: Date.now(),
+                                    bottomSince: 0
+                                };
+                            }
+                            const S = window.__nebula;
+                            const elapsed = Date.now() - S.start;
+                            const badBox = 'header,footer,nav,aside,' +
+                                '[class*="comment" i],[class*="komentar" i],' +
+                                '[class*="diskusi" i],[class*="discussion" i],' +
+                                '[class*="recommend" i],[class*="related" i],' +
+                                '[class*="rekomendasi" i]';
+                            const badWord = ['logo','avatar','icon','/api/og','comment','komentar',
+                                'banner','promo','recommend','related','sponsor',
+                                'profile','wallpaper'];
+                            const looksImage = (low) =>
+                                low.includes('/uploads/') || low.includes('/storage/') ||
+                                low.includes('/_next/image') ||
+                                /\.(jpe?g|png|webp|avif)/.test(low.split('?')[0]);
+                            const absUrl = (src) => {
+                                try { return new URL(src, location.href).href; }
+                                catch (e) { return null; }
+                            };
+                            // Kontainer scroll reader bisa div overflow-auto, bukan window.
+                            // v1.6.22 scroll window saja: kalau reader pakai kontainer dalam,
+                            // panel di bawah tidak pernah termuat dan resolve cuma sebagian.
+                            const findContainer = () => {
+                                let best = null;
+                                let bestH = 0;
+                                document.querySelectorAll('div,main,section').forEach(el => {
+                                    if (el.clientHeight < 300) return;
+                                    if (el.scrollHeight <= el.clientHeight * 1.5) return;
+                                    const cs = getComputedStyle(el);
+                                    if (cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return;
+                                    if (el.scrollHeight > bestH) { bestH = el.scrollHeight; best = el; }
+                                });
+                                return best;
+                            };
+                            if (!S.container || !document.contains(S.container)) {
+                                S.container = findContainer();
+                            }
+                            const cont = S.container;
+                            const vh = cont ? cont.clientHeight : window.innerHeight;
+                            const scrollTop = cont ? cont.scrollTop : window.scrollY;
+                            const scrollHeight = cont ? cont.scrollHeight
+                                : Math.max(document.body.scrollHeight,
+                                    document.documentElement.scrollHeight);
+                            const contRect = cont ? cont.getBoundingClientRect() : null;
+                            const offX = cont ? cont.scrollLeft - contRect.left : window.scrollX;
+                            const offY = cont ? cont.scrollTop - contRect.top : window.scrollY;
+                            // Perkiraan jumlah panel dari payload Next.js di script halaman,
+                            // buat tahu koleksi sudah lengkap sebelum sampai bawah.
+                            if (!S.expected || elapsed - S.expectedAt > 4000) {
+                                S.expectedAt = elapsed;
+                                try {
+                                    const found = new Map();
+                                    document.querySelectorAll('script').forEach(sc => {
+                                        const text = (sc.textContent || '')
+                                            .replace(/\\\//g, '/').replace(/\\u0026/g, '&');
+                                        const re = /https?:\/\/[^\s"'\\<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'\\<>]*)?/gi;
+                                        let m;
+                                        while ((m = re.exec(text)) !== null) {
+                                            const u = m[0];
+                                            const low = u.toLowerCase();
+                                            if (badWord.some(k => low.includes(k))) continue;
+                                            if (!looksImage(low)) continue;
+                                            const folder = u.split('?')[0]
+                                                .substring(0, u.split('?')[0].lastIndexOf('/'));
+                                            if (!found.has(folder)) found.set(folder, new Set());
+                                            found.get(folder).add(u.split('?')[0]);
+                                        }
+                                    });
+                                    let best = 0;
+                                    found.forEach(set => { if (set.size > best) best = set.size; });
+                                    if (best >= 3 && best <= 300) S.expected = best;
+                                } catch (e) {}
+                            }
+                            const natural = (url) => {
+                                if (!S.nat[url]) {
+                                    S.nat[url] = { w: 0, h: 0 };
+                                    const im = new Image();
+                                    im.onload = () => {
+                                        S.nat[url] = { w: im.naturalWidth, h: im.naturalHeight };
+                                    };
+                                    im.src = url;
+                                }
+                                return S.nat[url];
+                            };
+                            const addNormal = (src, dy, dh) => {
+                                const abs = absUrl(src);
+                                if (!abs || !abs.startsWith('http')) return;
+                                const low = abs.toLowerCase();
+                                if (badWord.some(k => low.includes(k))) return;
+                                if (!looksImage(low)) return;
+                                const old = S.normal.get(abs);
+                                if (!old || dy < old.dy) S.normal.set(abs, { dy: dy, dh: dh || 0 });
+                            };
+                            const addSlice = (url, dx, dy, dw, dh, sx, sy, sw, sh) => {
+                                if (!url || dw < 12 || dh < 100) return;
+                                if (!(sw > 0.01 && sw < 0.95)) return;
+                                if (!(sh > 0.01 && sh <= 1.02)) return;
+                                if (!(sx > -0.02 && sx < 1 && sy > -0.02 && sy < 1)) return;
+                                S.mechanism = true;
+                                const key = url + '|' + Math.round(dy / 100);
+                                if (!S.slices.has(key)) {
+                                    S.slices.set(key, { url: url, top: dy, bottom: dy + dh, parts: new Map() });
+                                }
+                                const group = S.slices.get(key);
+                                group.top = Math.min(group.top, dy);
+                                group.bottom = Math.max(group.bottom, dy + dh);
+                                group.parts.set(Math.round(sx * 200), {
+                                    dx: dx, dy: dy, dw: dw, dh: dh,
+                                    sx: Math.max(0, sx), sy: Math.max(0, sy),
+                                    sw: Math.min(1, sw), sh: Math.min(1, sh)
+                                });
+                            };
+                            const parseLen = (tok, basis) => {
+                                if (!tok) return null;
+                                tok = tok.trim();
+                                if (tok.endsWith('px')) return parseFloat(tok);
+                                if (tok.endsWith('%')) return basis * parseFloat(tok) / 100;
+                                const n = parseFloat(tok);
+                                return isNaN(n) ? null : n;
+                            };
+                            const posOffset = (tok, basis, bgBasis) => {
+                                if (!tok) return 0;
+                                if (tok.endsWith('%')) return (basis - bgBasis) * parseFloat(tok) / 100;
+                                if (tok === 'left' || tok === 'top') return 0;
+                                if (tok === 'center') return (basis - bgBasis) / 2;
+                                if (tok === 'right' || tok === 'bottom') return basis - bgBasis;
+                                return parseFloat(tok) || 0;
+                            };
+                            // Potongan lewat background-image (termasuk ::before/::after).
+                            document.querySelectorAll('div,span,figure,section,a,li').forEach(el => {
+                                if (el.closest(badBox)) return;
+                                const r = el.getBoundingClientRect();
+                                if (r.width < 12 || r.height < 100) return;
+                                if (r.width > window.innerWidth * 1.05) return;
+                                ['', '::before', '::after'].forEach(pseudo => {
+                                    let cs;
+                                    try { cs = getComputedStyle(el, pseudo || undefined); }
+                                    catch (e) { return; }
+                                    if (pseudo && (cs.content === 'none' || cs.content === 'normal')) return;
+                                    const bg = cs.backgroundImage || '';
+                                    const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+                                    if (!m) return;
+                                    if ((cs.backgroundRepeat || '').includes('repeat') &&
+                                        cs.backgroundRepeat !== 'no-repeat') return;
+                                    const url = absUrl(m[1]);
+                                    if (!url || !looksImage(url.toLowerCase())) return;
+                                    const nat = natural(url);
+                                    let bgW = null, bgH = null;
+                                    const size = (cs.backgroundSize || '').trim().split(/\s+/);
+                                    if (size[0] === 'cover' || size[0] === 'contain') {
+                                        if (!nat.w) return;
+                                        const scale = size[0] === 'cover'
+                                            ? Math.max(r.width / nat.w, r.height / nat.h)
+                                            : Math.min(r.width / nat.w, r.height / nat.h);
+                                        bgW = nat.w * scale; bgH = nat.h * scale;
+                                    } else {
+                                        bgW = parseLen(size[0], r.width);
+                                        bgH = size.length > 1 ? parseLen(size[1], r.height) : null;
+                                        if (bgW && !bgH && nat.w) bgH = bgW * nat.h / nat.w;
+                                        if (!bgW && bgH && nat.w) bgW = bgH * nat.w / nat.h;
+                                        if (!bgW && nat.w) { bgW = nat.w; bgH = nat.h; }
+                                    }
+                                    if (!bgW || !bgH) return;
+                                    const pos = (cs.backgroundPosition || '0px 0px').trim().split(/\s+/);
+                                    const oX = posOffset(pos[0], r.width, bgW);
+                                    const oY = posOffset(pos.length > 1 ? pos[1] : '0px', r.height, bgH);
+                                    const sw = r.width / bgW;
+                                    const sh = r.height / bgH;
+                                    if (sw >= 0.95 && sh >= 0.95) {
+                                        if (r.width >= window.innerWidth * 0.45) {
+                                            addNormal(url, r.top + offY, r.height);
+                                        }
+                                        return;
+                                    }
+                                    addSlice(url, r.left + offX, r.top + offY, r.width, r.height,
+                                        -oX / bgW, -oY / bgH, sw, sh);
+                                });
+                            });
+                            // Potongan lewat <img>: strip element (object-fit none + object-position),
+                            // clip-path, atau wrapper overflow-hidden di rantai ancestor mana pun.
+                            document.querySelectorAll('img').forEach(img => {
+                                if (img.closest(badBox)) return;
+                                const dataSrc = img.getAttribute('data-src') ||
+                                    img.getAttribute('data-lazy-src');
+                                if (dataSrc && !img.src.includes(dataSrc.split('/').pop())) {
+                                    img.loading = 'eager';
+                                    img.src = dataSrc;
+                                } else if (img.loading === 'lazy') {
+                                    img.loading = 'eager';
+                                }
+                                const src = dataSrc || img.currentSrc || img.src;
+                                const url = src ? absUrl(src) : null;
+                                if (!url || !looksImage(url.toLowerCase())) return;
+                                const r = img.getBoundingClientRect();
+                                if (r.height < 100 || r.width < 12) return;
+                                const natW = img.naturalWidth;
+                                const natH = img.naturalHeight;
+                                if (!natW || !natH) {
+                                    if (r.width >= window.innerWidth * 0.45) {
+                                        addNormal(url, r.top + offY, r.height);
+                                    }
+                                    return;
+                                }
+                                const cs = getComputedStyle(img);
+                                const fit = cs.objectFit || 'fill';
+                                let contentW = r.width, contentH = r.height;
+                                if (fit === 'contain' || fit === 'scale-down') {
+                                    const scale = Math.min(r.width / natW, r.height / natH);
+                                    contentW = natW * scale; contentH = natH * scale;
+                                } else if (fit === 'cover') {
+                                    const scale = Math.max(r.width / natW, r.height / natH);
+                                    contentW = natW * scale; contentH = natH * scale;
+                                } else if (fit === 'none') {
+                                    contentW = natW; contentH = natH;
+                                }
+                                const oPos = (cs.objectPosition || '50% 50%').trim().split(/\s+/);
+                                const contentLeft = r.left + posOffset(oPos[0], r.width, contentW);
+                                const contentTop = r.top +
+                                    posOffset(oPos.length > 1 ? oPos[1] : '50%', r.height, contentH);
+                                // Rect terlihat = irisan rect img, clip-path, dan ancestor overflow.
+                                let vis = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+                                const clipOf = (style, rect) => {
+                                    const clip = (style.clipPath || '').match(/inset\(([^)]+)\)/);
+                                    if (!clip) return;
+                                    const vals = clip[1].trim().split(/\s+/)
+                                        .map(v => parseLen(v, rect.width) || 0);
+                                    const top = vals[0] || 0;
+                                    const right = vals.length > 1 ? vals[1] : top;
+                                    const bottom = vals.length > 2 ? vals[2] : top;
+                                    const left = vals.length > 3 ? vals[3] : right;
+                                    vis.left = Math.max(vis.left, rect.left + left);
+                                    vis.top = Math.max(vis.top, rect.top + top);
+                                    vis.right = Math.min(vis.right, rect.right - right);
+                                    vis.bottom = Math.min(vis.bottom, rect.bottom - bottom);
+                                };
+                                clipOf(cs, r);
+                                let anc = img.parentElement;
+                                let depth = 0;
+                                while (anc && depth < 8 && anc !== document.body) {
+                                    const acs = getComputedStyle(anc);
+                                    if (acs.overflow === 'hidden' || acs.overflow === 'clip' ||
+                                        acs.overflowX === 'hidden' || acs.overflowX === 'clip' ||
+                                        acs.overflowY === 'hidden' || acs.overflowY === 'clip') {
+                                        const ar = anc.getBoundingClientRect();
+                                        if (acs.overflowX === 'hidden' || acs.overflowX === 'clip' ||
+                                            acs.overflow === 'hidden' || acs.overflow === 'clip') {
+                                            vis.left = Math.max(vis.left, ar.left);
+                                            vis.right = Math.min(vis.right, ar.right);
+                                        }
+                                        if (acs.overflowY === 'hidden' || acs.overflowY === 'clip' ||
+                                            acs.overflow === 'hidden' || acs.overflow === 'clip') {
+                                            vis.top = Math.max(vis.top, ar.top);
+                                            vis.bottom = Math.min(vis.bottom, ar.bottom);
+                                        }
+                                    }
+                                    clipOf(acs, anc.getBoundingClientRect());
+                                    anc = anc.parentElement;
+                                    depth++;
+                                }
+                                const visW = vis.right - vis.left;
+                                const visH = vis.bottom - vis.top;
+                                if (visW < 12 || visH < 100) return;
+                                if (visW < contentW * 0.95 || visH < contentH * 0.95) {
+                                    addSlice(url, vis.left + offX, vis.top + offY, visW, visH,
+                                        (vis.left - contentLeft) / contentW,
+                                        (vis.top - contentTop) / contentH,
+                                        visW / contentW, visH / contentH);
+                                    return;
+                                }
+                                if (visW >= window.innerWidth * 0.45 && natW >= 250) {
+                                    addNormal(url, vis.top + offY, visH);
+                                }
+                            });
+                            // Panel canvas: utuh per panel atau strip canvas berdampingan.
+                            // Diekspor segera dan disimpan, supaya panel yang dibuang
+                            // virtualisasi DOM tidak hilang dari koleksi.
+                            const canvasGroups = new Map();
+                            document.querySelectorAll('canvas').forEach(cv => {
+                                if (cv.closest(badBox)) return;
+                                const r = cv.getBoundingClientRect();
+                                if (r.width < 12 || r.height < 150 || !cv.width || !cv.height) return;
+                                const dy = r.top + offY;
+                                const key = Math.round(dy / 100);
+                                if (!canvasGroups.has(key)) canvasGroups.set(key, []);
+                                canvasGroups.get(key).push({ el: cv, dx: r.left + offX, dy: dy, w: r.width, h: r.height });
+                            });
+                            canvasGroups.forEach((strips, key) => {
+                                strips.sort((a, b) => a.dx - b.dx);
+                                const totalW = strips.reduce((s, c) => s + c.w, 0);
+                                if (totalW < window.innerWidth * 0.45) return;
+                                S.mechanism = true;
+                                const dy = Math.min.apply(null, strips.map(c => c.dy));
+                                const dh = Math.max.apply(null, strips.map(c => c.dy + c.h)) - dy;
+                                const sig = strips.map(c => c.el.width + 'x' + c.el.height).join('/');
+                                const old = S.canvases.get(key);
+                                if (old && old.sig === sig && old.data) return;
+                                try {
+                                    let data;
+                                    if (strips.length === 1) {
+                                        data = strips[0].el.toDataURL('image/jpeg', 0.85);
+                                    } else {
+                                        const outW = Math.min(1200, Math.round(totalW * 2));
+                                        const scale = outW / totalW;
+                                        const out = document.createElement('canvas');
+                                        out.width = outW;
+                                        out.height = Math.max(1, Math.round(dh * scale));
+                                        const ctx = out.getContext('2d');
+                                        ctx.fillStyle = '#fff';
+                                        ctx.fillRect(0, 0, out.width, out.height);
+                                        const minX = strips[0].dx;
+                                        strips.forEach(c => {
+                                            ctx.drawImage(c.el, (c.dx - minX) * scale,
+                                                (c.dy - dy) * scale, c.w * scale, c.h * scale);
+                                        });
+                                        data = out.toDataURL('image/jpeg', 0.85);
+                                    }
+                                    if (data && data.length > 20000) {
+                                        S.canvases.set(key, { dy: dy, dh: dh, sig: sig, data: data });
+                                    }
+                                } catch (e) {
+                                    S.tainted = true;
+                                }
+                            });
+                            // Rakit panel slice yang valid.
+                            const slicePanels = [];
+                            S.slices.forEach(group => {
+                                const parts = Array.from(group.parts.values())
+                                    .sort((a, b) => a.dx - b.dx);
+                                if (parts.length < 3) return;
+                                const minX = Math.min.apply(null, parts.map(p => p.dx));
+                                const maxX = Math.max.apply(null, parts.map(p => p.dx + p.dw));
+                                const minY = Math.min.apply(null, parts.map(p => p.dy));
+                                const maxY = Math.max.apply(null, parts.map(p => p.dy + p.dh));
+                                const panelW = maxX - minX;
+                                const panelH = maxY - minY;
+                                if (panelW < window.innerWidth * 0.35 || panelH < 100) return;
+                                const cover = parts.reduce((s, p) => s + p.dw, 0) / panelW;
+                                if (cover < 0.8 || cover > 1.2) return;
+                                const pm = (v) => Math.round(v * 1000);
+                                const rects = parts.map(p => [
+                                    pm((p.dx - minX) / panelW), pm((p.dy - minY) / panelH),
+                                    pm(p.dw / panelW), pm(p.dh / panelH),
+                                    pm(p.sx), pm(p.sy), pm(p.sw), pm(p.sh)
+                                ].join(',')).join(';');
+                                slicePanels.push({
+                                    dy: minY, bottom: maxY, url: group.url, parts: parts.length,
+                                    value: 'slice:' + group.url + '#nebula-slices=' +
+                                        pm(panelH / panelW) + ';' + rects
+                                });
+                            });
+                            slicePanels.sort((a, b) => a.dy - b.dy);
+                            const dedupSlices = [];
+                            const seenUrl = new Set();
+                            slicePanels.forEach(p => {
+                                if (seenUrl.has(p.url)) return;
+                                seenUrl.add(p.url);
+                                dedupSlices.push(p);
+                            });
+                            const canvasPanels = Array.from(S.canvases.values())
+                                .filter(c => c.data)
+                                .sort((a, b) => a.dy - b.dy)
+                                .map(c => ({ dy: c.dy, bottom: c.dy + c.dh, value: 'canvas:' + c.data }));
+                            const normalPanels = Array.from(S.normal.entries())
+                                .sort((a, b) => a[1].dy - b[1].dy)
+                                .map(e => ({ dy: e[1].dy, bottom: e[1].dy + e[1].dh, value: 'img:' + e[0] }));
+                            let panels = dedupSlices;
+                            if (canvasPanels.length > panels.length) panels = canvasPanels;
+                            if (!S.mechanism && normalPanels.length > panels.length) panels = normalPanels;
+                            const count = panels.length;
+                            const lastBottom = count
+                                ? Math.max.apply(null, panels.map(p => p.bottom)) : 0;
+                            const stateKey = count + '/' + S.slices.size + '/' + S.canvases.size +
+                                '/' + S.normal.size + '/' + scrollHeight;
+                            if (stateKey !== S.lastKey) {
+                                S.lastKey = stateKey;
+                                S.stableSince = Date.now();
+                            }
+                            if (scrollHeight !== S.lastHeight) {
+                                S.lastHeight = scrollHeight;
+                                S.heightSince = Date.now();
+                            }
+                            const atBottom = scrollTop + vh >= scrollHeight - 80;
+                            if (atBottom) {
+                                if (!S.bottomSince) S.bottomSince = Date.now();
+                            } else {
+                                S.bottomSince = 0;
+                            }
+                            const stableMs = Date.now() - S.stableSince;
+                            const heightStableMs = Date.now() - S.heightSince;
+                            const bottomMs = S.bottomSince ? Date.now() - S.bottomSince : 0;
+                            // Lengkap hanya kalau: sampai bawah + stabil, atau jumlah panel
+                            // mencapai perkiraan payload dan panel terakhir dekat akhir dokumen,
+                            // atau dokumen pendek dan stabil. Tidak ada resolve parsial.
+                            const complete = count >= 1 && elapsed > 2500 && (
+                                (atBottom && bottomMs > 2500 && stableMs > 2500 && heightStableMs > 2500) ||
+                                (S.expected >= 5 && count >= S.expected && stableMs > 1000 &&
+                                    lastBottom >= scrollHeight * 0.88) ||
+                                (scrollHeight <= vh * 1.2 && stableMs > 2000)
+                            );
+                            if (complete) return panels.map(p => p.value);
+                            if (elapsed > 65000) {
+                                if (S.mechanism || S.tainted) {
+                                    return ['incomplete:' + count + '/' + S.expected];
+                                }
+                                if (normalPanels.length && atBottom) {
+                                    return normalPanels.map(p => p.value);
+                                }
+                                return [];
+                            }
+                            // Scroll pelan supaya panel lazy/virtual tidak terlewat:
+                            // 0,55 layar per poll, di kontainer yang benar.
+                            if (elapsed > 900 && !atBottom) {
+                                const step = vh * 0.55;
+                                if (cont) {
+                                    cont.scrollTop += step;
+                                    cont.dispatchEvent(new Event('scroll', { bubbles: true }));
+                                } else {
+                                    window.scrollBy(0, step);
+                                }
+                            }
+                            return null;
+                        })()
                         """.trimIndent(),
                     ) { output ->
                         val list = runCatching {
@@ -667,6 +891,11 @@ abstract class Luvyaa : KeiSource() {
             }
         } catch (_: WebViewTimeoutException) {
             return emptyList()
+        }
+        if (results.any { it.startsWith("incomplete:") }) {
+            throw IOException(
+                "Panel chapter Luvyaa belum terkumpul semua, coba buka lagi chapter ini",
+            )
         }
         val slices = results.filter { it.startsWith("slice:") }
         if (slices.isNotEmpty()) {
@@ -694,8 +923,9 @@ abstract class Luvyaa : KeiSource() {
             }
         }
         val normal = results.filter { it.startsWith("img:") }.map { it.removePrefix("img:") }
-        val cleaned = selectPanelGroup(cleanCandidates(normal, null), trusted = false)
-        return cleaned.toPages(chapterUrl)
+        // Urutan sudah dari posisi dokumen di WebView dan koleksi sudah
+        // lengkap; jangan saring grup folder yang bisa membuang panel.
+        return cleanCandidates(normal, null).toPages(chapterUrl)
     }
 
     private val rscHeaders: Headers
