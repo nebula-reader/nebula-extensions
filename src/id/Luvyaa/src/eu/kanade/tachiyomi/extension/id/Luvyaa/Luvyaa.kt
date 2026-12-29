@@ -111,9 +111,13 @@ abstract class Luvyaa : KeiSource() {
             title = doc.selectFirst("h1")?.text()?.cleanTitle()
                 ?: doc.title().substringBefore(" Bahasa Indonesia").removePrefix("Baca ").trim()
                     .ifEmpty { manga.title }
-            thumbnailUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")
-                ?: doc.select("img").firstOrNull()?.imageUrl()
+            // og:image situs adalah gambar kartu detail (logo LUVYAA, badge,
+            // judul, rating tertanam di gambar), bukan cover polos.
+            // Cover asli ada sebagai <img> di body dengan alt = judul
+            // (terverifikasi 2026-12-29), jadi itu yang diutamakan.
+            thumbnailUrl = detailCover(doc, title)
                 ?: manga.thumbnailUrl
+                ?: doc.selectFirst("meta[property=og:image]")?.attr("content")
             description = doc.selectFirst("meta[property=og:description]")?.attr("content")
                 ?: sinopsis(doc)
             genres = doc.select("a[href*=/genre/], a[href*=genre=]")
@@ -128,6 +132,23 @@ abstract class Luvyaa : KeiSource() {
             initialized = true
         }
         return SMangaUpdate(details, parseChapters(doc))
+    }
+
+    /** Cover polos dari body detail, bukan og:image kartu. */
+    private fun detailCover(doc: Document, title: String): String? {
+        val candidates = doc.select("img").mapNotNull { img ->
+            val url = img.imageUrl() ?: return@mapNotNull null
+            if (url.contains("logo", true) || url.contains("avatar", true) ||
+                url.contains("icon", true)
+            ) {
+                return@mapNotNull null
+            }
+            img.attr("alt").trim() to url
+        }
+        return candidates.firstOrNull { (alt, _) ->
+            alt.equals(title, true) || (alt.isNotEmpty() && title.contains(alt, true))
+        }?.second
+            ?: candidates.firstOrNull { (_, url) -> "/uploads/" in url }?.second
     }
 
     private fun sinopsis(doc: Document): String? {
