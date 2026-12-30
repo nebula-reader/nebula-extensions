@@ -334,16 +334,33 @@ abstract class Luvyaa : KeiSource() {
         // Panel asli teracak potongannya; cuma DOM WebView yang tahu cara
         // merakitnya lagi, jadi WebView jalan duluan. Payload/HTML di bawah
         // cuma cadangan kalau WebView gagal (hasilnya bisa tetap teracak).
-        val webPages = try {
-            webViewPages(chapterUrl)
-        } catch (e: IOException) {
-            // Panel terdeteksi teracak tapi belum terkumpul semua:
-            // jangan jatuh ke payload mentah yang strip-nya acak.
-            throw e
-        } catch (_: Exception) {
-            null
+        // v1.6.26: 0 panel itu intermiten (panel keburu kelewat scroll /
+        // dibuang virtualisasi sebelum capture selesai, atau halaman
+        // lambat termuat). Coba lagi otomatis sampai 3x dengan WebView
+        // segar dan strategi scroll/capture yang makin sabar, daripada
+        // langsung error ke user. Panel >=1 langsung diterima.
+        var webPages: List<Page>? = null
+        var lastError: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                val pages = webViewPages(chapterUrl, attempt)
+                if (pages.isNotEmpty()) {
+                    webPages = pages
+                    break
+                }
+                // Kosong tanpa mekanisme teracak: fallback payload di
+                // bawah lebih berguna daripada retry WebView yang sama.
+                break
+            } catch (e: IOException) {
+                // Panel terdeteksi teracak tapi belum terkumpul:
+                // jangan jatuh ke payload mentah yang strip-nya acak.
+                lastError = e
+            } catch (_: Exception) {
+                break
+            }
         }
         if (!webPages.isNullOrEmpty()) return webPages
+        if (lastError != null) throw lastError
         // Halaman baca Luvyaa v7 adalah Next.js App Router: panel TIDAK ada
         // sebagai <img> di HTML awal, dimuat dari payload RSC / render client.
         // v1.6.16 macet muter di HP: strategi jalan berurutan tanpa timeout
@@ -430,15 +447,23 @@ abstract class Luvyaa : KeiSource() {
      * v1.6.25: JS resolve parsial jauh lebih awal (deadline keras 18 detik,
      * bukan 65) supaya panel pertama tampil <~20 detik di HP; timeout
      * WebView 25 detik cuma pengaman kalau JS-nya sendiri macet.
+     *
+     * v1.6.26: attempt 2-3 = retry otomatis saat attempt sebelumnya
+     * 0 panel; scroll lebih lambat, scan lebih rapat, capture lebih
+     * sabar. Deadline JS dihitung dari halaman termuat, bukan dari
+     * poll pertama, dan 0 panel gagal lebih awal supaya retry cepat
+     * mulai. Resolve parsial juga jauh lebih awal (>=3 panel stabil
+     * ~5 detik) supaya loading tidak terasa lama.
      */
-    private suspend fun webViewPages(chapterUrl: String): List<Page> {
+    private suspend fun webViewPages(chapterUrl: String, attempt: Int): List<Page> {
         val results = try {
-            runWebView<List<String>>(timeout = 25.seconds) {
+            runWebView<List<String>>(timeout = if (attempt == 1) 28.seconds else 32.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
                 poll(250.milliseconds) {
                     evaluateJs(
                         """
                         (() => {
+                            const ATTEMPT = $attempt;
                             if (!window.__nebula) {
                                 window.__nebula = {
                                     start: Date.now(),
@@ -463,11 +488,28 @@ abstract class Luvyaa : KeiSource() {
                                     lastScan: -1000,
                                     lastHeight: 0,
                                     heightSince: Date.now(),
-                                    bottomSince: 0
+                                    bottomSince: 0,
+                                    loadedAt: 0,
+                                    lastScroll: 0
                                 };
                             }
                             const S = window.__nebula;
                             const elapsed = Date.now() - S.start;
+                            // Deadline dihitung dari halaman benar-benar
+                            // termuat: di koneksi lambat poll pertama bisa
+                            // jalan jauh sebelum DOM reader ada, dan
+                            // deadline lama habis sebelum panel sempat
+                            // terkumpul (0/0). Cap absolut tetap ada.
+                            if (!S.loadedAt && document.body &&
+                                (document.readyState === 'interactive' ||
+                                    document.readyState === 'complete') &&
+                                Math.max(document.body.scrollHeight,
+                                    document.documentElement.scrollHeight) >
+                                    window.innerHeight * 1.2) {
+                                S.loadedAt = Date.now();
+                            }
+                            const loadElapsed = S.loadedAt
+                                ? Date.now() - S.loadedAt : 0;
                             const badBox = 'header,footer,nav,aside,' +
                                 '[class*="comment" i],[class*="komentar" i],' +
                                 '[class*="diskusi" i],[class*="discussion" i],' +
@@ -597,7 +639,7 @@ abstract class Luvyaa : KeiSource() {
                             // ~2x/detik; poll 250ms tetap buat scroll + cek
                             // resolve. Scan tiap poll bikin main thread WebView
                             // di HP low-end keteteran dan capture ikut lambat.
-                            const scanDue = elapsed - S.lastScan >= 550;
+                            const scanDue = elapsed - S.lastScan >= (ATTEMPT > 1 ? 400 : 550);
                             if (scanDue) S.lastScan = elapsed;
                             // Potongan lewat background-image (termasuk ::before/::after).
                             (scanDue ? document.querySelectorAll('div,span,figure,section,a,li') : []).forEach(el => {
@@ -928,16 +970,17 @@ abstract class Luvyaa : KeiSource() {
                             // tidak pernah jalan sampai deadline lama.
                             leafRoots.sort((a, b) => a.top - b.top);
                             leafRoots.forEach(root => {
-                                if (S.capturing.size >= 3) return;
+                                if (S.capturing.size >= (ATTEMPT > 1 ? 4 : 3)) return;
                                 const key = Math.round(root.top / 50);
                                 if (S.captures.has(key) || S.capturing.has(key)) return;
-                                if (root.r.top > vh * 2) return;
+                                if (root.r.top > vh * 2.5) return;
                                 // Panel yang capture-nya gagal jangan di-retry
                                 // tiap poll (clone + inline style itu mahal):
                                 // jeda 4 detik, menyerah setelah 3x gagal dan
                                 // biar strategi slice/canvas yang menangani.
                                 const retry = S.captureRetry.get(key);
-                                if (retry && (retry.n >= 3 || Date.now() < retry.at)) return;
+                                if (retry && (retry.n >= (ATTEMPT > 1 ? 5 : 3) ||
+                                    Date.now() < retry.at)) return;
                                 // Strip diambil fetchData langsung dari
                                 // src/data-src, jadi capture tidak harus nunggu
                                 // img complete. Tapi panel yang img-nya belum
@@ -951,8 +994,8 @@ abstract class Luvyaa : KeiSource() {
                                     i.getAttribute('data-lazy-src') || i.currentSrc || i.src);
                                 if (imgs.length && !hasSrc) return;
                                 const allComplete = imgs.every(i => i.complete && i.naturalWidth);
-                                if (!allComplete && root.r.bottom > vh * 0.5 &&
-                                    elapsed < 10000) return;
+                                if (!allComplete && root.r.bottom > vh * 0.8 &&
+                                    loadElapsed < 6000) return;
                                 S.capturing.add(key);
                                 const finish = (d) => {
                                     S.capturing.delete(key);
@@ -964,7 +1007,7 @@ abstract class Luvyaa : KeiSource() {
                                         const prev = S.captureRetry.get(key);
                                         S.captureRetry.set(key, {
                                             n: (prev ? prev.n : 0) + 1,
-                                            at: Date.now() + 4000
+                                            at: Date.now() + (ATTEMPT > 1 ? 1200 : 2000)
                                         });
                                     }
                                 };
@@ -987,7 +1030,7 @@ abstract class Luvyaa : KeiSource() {
                                 const panelH = maxY - minY;
                                 if (panelW < window.innerWidth * 0.35 || panelH < 100) return;
                                 const cover = parts.reduce((s, p) => s + p.dw, 0) / panelW;
-                                if (cover < 0.8 || cover > 1.2) return;
+                                if (cover < (ATTEMPT > 1 ? 0.7 : 0.8) || cover > 1.2) return;
                                 const pm = (v) => Math.round(v * 1000);
                                 const rects = parts.map(p => [
                                     pm((p.dx - minX) / panelW), pm((p.dy - minY) / panelH),
@@ -1053,7 +1096,7 @@ abstract class Luvyaa : KeiSource() {
                             // lengkap (deadline lama 65 detik = muter-muter di
                             // HP). Panel terkumpul adalah awalan chapter yang
                             // urut; tampilkan begitu masuk akal.
-                            const complete = count >= 1 && elapsed > 2000 &&
+                            const complete = count >= 1 && loadElapsed > 1500 &&
                                 S.capturing.size === 0 && (
                                     (atBottom && bottomMs > 1200 && countStableMs > 1200) ||
                                     (S.expected >= 5 && count >= S.expected &&
@@ -1070,21 +1113,30 @@ abstract class Luvyaa : KeiSource() {
                             // menghasilkan panel tidak boleh menahan resolve.
                             const farFromExpected = S.expected >= 10 &&
                                 count < S.expected * 0.6;
-                            const partial = countStableMs > 1200 &&
-                                (S.capturing.size === 0 || countStableMs > 3000) && (
-                                    (count >= 3 && elapsed > 7000 && !farFromExpected &&
+                            const partial = countStableMs > 900 &&
+                                (S.capturing.size === 0 || countStableMs > 2500) && (
+                                    (count >= 3 && loadElapsed > 5000 && !farFromExpected &&
                                         (scrollTop > vh * 1.5 || atBottom)) ||
-                                    (count >= 3 && elapsed > 13000) ||
-                                    (count >= 1 && elapsed > 15000)
+                                    (count >= 3 && loadElapsed > 9500) ||
+                                    (count >= 1 && loadElapsed > 12000)
                                 );
                             if (partial) return panels.map(p => p.value);
+                            // 0 panel + mekanisme teracak: gagal lebih
+                            // awal supaya retry Kotlin cepat mulai,
+                            // jangan tunggu deadline penuh.
+                            if (count === 0 && S.capturing.size === 0 &&
+                                (S.mechanism || S.tainted || S.captureFailed > 0) &&
+                                ((atBottom && bottomMs > 2000 && loadElapsed > 6000) ||
+                                    loadElapsed > 11000)) {
+                                return ['incomplete:0/' + S.expected];
+                            }
                             // Deadline keras 18 detik: hasil apa pun yang ada
                             // (>=1 panel dari strategi terpilih) dikembalikan,
                             // tidak dibuang. Nol panel + mekanisme teracak
                             // terdeteksi = error jelas, bukan payload mentah
                             // strip acak. Nol + tanpa mekanisme = [] supaya
                             // fallback payload/HTML di Kotlin tetap jalan.
-                            if (elapsed > 18000) {
+                            if (loadElapsed > 16000 || elapsed > 24000) {
                                 if (count >= 1) return panels.map(p => p.value);
                                 if (S.mechanism || S.tainted || S.captureFailed > 0) {
                                     return ['incomplete:' + count + '/' + S.expected];
@@ -1097,8 +1149,12 @@ abstract class Luvyaa : KeiSource() {
                             // capture jenuh (3 jalan), scroll diperlambat
                             // supaya panel tidak keburu dibuang virtualisasi
                             // sebelum sempat ditangkap.
-                            if (elapsed > 600 && !atBottom) {
-                                const step = vh * (S.capturing.size >= 3 ? 0.35 : 0.7);
+                            if (S.loadedAt && loadElapsed > 400 && !atBottom &&
+                                Date.now() - S.lastScroll >= 500) {
+                                S.lastScroll = Date.now();
+                                const step = vh * (ATTEMPT > 1
+                                    ? (S.capturing.size >= 3 ? 0.2 : 0.4)
+                                    : (S.capturing.size >= 3 ? 0.3 : 0.6));
                                 if (cont) {
                                     cont.scrollTop += step;
                                     cont.dispatchEvent(new Event('scroll', { bubbles: true }));
@@ -1123,7 +1179,10 @@ abstract class Luvyaa : KeiSource() {
                 loadUrl(chapterUrl)
             }
         } catch (_: WebViewTimeoutException) {
-            return emptyList()
+            throw IOException(
+                "Panel chapter Luvyaa tidak termuat (0/0 panel terkumpul), " +
+                    "cek koneksi lalu buka lagi chapter ini",
+            )
         }
         val incomplete = results.firstOrNull { it.startsWith("incomplete:") }
         if (incomplete != null) {
