@@ -127,7 +127,16 @@ abstract class Softkomik : KeiSource() {
         val document = client.get(url, Fetch.XHR).asJsoup()
         val stk = document.extractNextJs<EncryptedPropsDto>()?.stk
             ?: return document.extractNextJs<T>() ?: throw Exception("Could not find page data")
-        return stk.cryptoJsDecrypt(pagePropsKey).parseAs()
+        // The site rotates this key without notice; try current first, then previous.
+        var lastError: Exception? = null
+        for (key in pagePropsKeys) {
+            try {
+                return stk.cryptoJsDecrypt(key).parseAs()
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: Exception("Could not decrypt page data")
     }
 
     private suspend fun getMangaDetails(slug: String): SManga {
@@ -548,8 +557,12 @@ abstract class Softkomik : KeiSource() {
     // The site's own pages; any other first path segment is a series slug.
     private val sitePages = setOf("akun", "img", "komik", "u")
 
-    // NEXT_PUBLIC_ENCRYPTION_KEY from the site's JS bundle.
-    private val pagePropsKey = "nYTInq9MwR4pWa8yeXtu/2iO3t9nGP65WHpWEvqpEdU="
+    // CryptoJS passphrase inlined in the site's detail/chapter JS chunks.
+    // Rotated 2026-12-30 (old key now throws BadPaddingException); keep old as fallback.
+    private val pagePropsKeys = listOf(
+        "fc1b6e9e50beca1438684e0cbdbe6f4bc276bbd428b17ff065900b8994c66e7d",
+        "nYTInq9MwR4pWa8yeXtu/2iO3t9nGP65WHpWEvqpEdU=",
+    )
 
     // Inlined in the site's chapter chunk as `String("...").trim()` and appended to every image URL.
     private val imageIdParam = "T4Kmwztku"
