@@ -1,0 +1,102 @@
+{
+  "name": "Nebula Extensions Beta EN",
+  "badgeLabel": "Nebula Beta",
+  "signingKey": "c5ac2c2e33b4b86ad099aebc43ad5b2a51c79a7f0443f91b8605bf9da111dfb0",
+  "contact": {
+    "website": "https://nebula-reader.pages.dev",
+    "discord": null
+  },
+  "extensionList": {
+    "extensions": [
+      {
+        "name": "Asura Scans",
+        "packageName": "eu.kanade.tachiyomi.extension.en.asurascans",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/apk/tachiyomi-en.asurascans-v1.6.73.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/icon/eu.kanade.tachiyomi.extension.en.asurascans.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106073,
+        "versionName": "1.6.73",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -2975547709655069258,
+            "name": "Asura Scans",
+            "language": "en",
+            "homeUrl": "https://asurascans.com",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Flame Comics",
+        "packageName": "eu.kanade.tachiyomi.extension.en.flamecomics",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/apk/tachiyomi-en.flamecomics-v1.6.4.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/icon/eu.kanade.tachiyomi.extension.en.flamecomics.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106004,
+        "versionName": "1.6.4",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 8531542650987673943,
+            "name": "Flame Comics",
+            "language": "en",
+            "homeUrl": "https://flamecomics.xyz",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Vortex Scans",
+        "packageName": "eu.kanade.tachiyomi.extension.en.arvenscans",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/apk/tachiyomi-en.arvenscans-v1.6.95.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/icon/eu.kanade.tachiyomi.extension.en.arvenscans.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106095,
+        "versionName": "1.6.95",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -6663802021026759233,
+            "name": "Vortex Scans",
+            "language": "en",
+            "homeUrl": "https://vortexscans.org",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Manhwatop",
+        "packageName": "eu.kanade.tachiyomi.extension.en.manhwatop",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/apk/tachiyomi-en.manhwatop-v1.6.71.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo-beta/icon/eu.kanade.tachiyomi.extension.en.manhwatop.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106071,
+        "versionName": "1.6.71",
+        "contentWarning": "CONTENT_WARNING_MIXED",
+        "sources": [
+          {
+            "id": 5177484976652938680,
+            "name": "Manhwatop",
+            "language": "en",
+            "homeUrl": "https://manhwatop.com",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      }
+    ]
+  },
+  "extensionListUrl": null
+}
