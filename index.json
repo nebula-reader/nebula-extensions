@@ -1890,19 +1890,19 @@
         "name": "Omicaso",
         "packageName": "eu.kanade.tachiyomi.extension.id.omicaso",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.omicaso-v1.6.6.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.omicaso-v1.6.7.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.omicaso.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106006,
-        "versionName": "1.6.6",
+        "versionCode": 106007,
+        "versionName": "1.6.7",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
             "id": 7347711054392056906,
             "name": "Omicaso",
             "language": "id",
-            "homeUrl": "https://omicaso.org",
+            "homeUrl": "https://omicaso.fun",
             "mirrorUrls": [],
             "message": null
           }
