@@ -57,7 +57,7 @@ class MangaDto(
 
     fun toSManga() = SManga.create().apply {
         url = slug
-        title = this@MangaDto.title!!
+        title = this@MangaDto.title ?: slug
         thumbnailUrl = cover?.takeIf { it.isNotEmpty() } ?: img?.takeIf { it.isNotEmpty() }
         author = this@MangaDto.author?.takeIf { it.isNotEmpty() }
         artist = this@MangaDto.artist?.takeIf { it.isNotEmpty() }
@@ -72,7 +72,7 @@ class MangaDto(
             else -> SManga.Status.UNKNOWN
         }
         rating = SManga.Rating.of(this@MangaDto.rating?.takeIf { it > 0 }, max = 10)
-        altTitles = altTitle.orEmpty().split(';')
+        altTitles = altTitle.orEmpty().split(';').filter { it.isNotBlank() }
         extraInfo = listOf(
             SManga.ExtraInfo("Serialization", serialization),
             SManga.ExtraInfo("Circle", circle),

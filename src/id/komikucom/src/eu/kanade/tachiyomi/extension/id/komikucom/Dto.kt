@@ -127,10 +127,14 @@ fun parseRelativeLabel(label: String?): Long {
         val day = parts[0].toIntOrNull() ?: return 0L
         val month = MONTH_ABBREVIATIONS[parts[1].lowercase()] ?: return 0L
         val year = parts[2].toIntOrNull() ?: return 0L
-        return java.time.LocalDate.of(year, month, day)
-            .atStartOfDay(java.time.ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
+        return try {
+            java.time.LocalDate.of(year, month, day)
+                .atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        } catch (_: java.time.DateTimeException) {
+            0L
+        }
     }
     return 0L
 }

@@ -7,13 +7,13 @@ plugins {
 keiyoushi {
     name = "Kaguya"
     pkgName = "id.yubikiri"
-    versionCode = 66
+    versionCode = 67
     contentWarning = ContentWarning.MIXED
     theme = "aesir"
 
     source {
         lang = "id"
-        baseUrl = "https://01.kaguya.re"
+        baseUrl = "https://02.kaguya.re"
         versionId = 2
     }
 }

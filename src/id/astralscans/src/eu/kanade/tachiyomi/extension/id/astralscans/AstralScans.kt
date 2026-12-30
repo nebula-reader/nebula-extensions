@@ -44,8 +44,9 @@ abstract class AstralScans : MangaThemesia() {
     }
 
     private suspend fun getChapterList(document: Document): List<SChapter> {
-        val wrap = document.selectFirst("#reader-area-wrap")!!
+        val wrap = document.selectFirst("#reader-area-wrap") ?: return emptyList()
         val token = wrap.attr("data-k1").reversed() + wrap.attr("data-k2").reversed()
+        if (token.isEmpty()) return emptyList()
 
         val body = FormBody.Builder()
             .add("v9_req", "fetch_v9")
@@ -71,15 +72,20 @@ abstract class AstralScans : MangaThemesia() {
         val tokenBytes = token.toByteArray(Charsets.US_ASCII)
         val xored = ByteArray(raw.size) { (raw[it].toInt() xor tokenBytes[it % tokenBytes.size].toInt()).toByte() }
         val payload = Base64.decode(xored, Base64.DEFAULT).decodeToString()
-        val (html, attribute) = payload.split("|||")
+        val parts = payload.split("|||")
+        if (parts.size < 2) return emptyList()
+        val html = parts[0]
+        val attribute = parts[1]
 
         val document = html.asJsoup(baseUrl)
-        val orderMap = document.selectFirst("style")!!.data()
+        val orderMap = document.selectFirst("style")?.data().orEmpty()
             .let { css -> orderRegex.findAll(css).associate { it.groupValues[1] to it.groupValues[2].toInt() } }
 
         return document.select("[$attribute]").map { element ->
             val chapterUrl = Base64.decode(element.attr(attribute), Base64.DEFAULT).decodeToString()
-            val (name, date) = element.select("span").map { unscramble(it, orderMap) }
+            val spans = element.select("span").map { unscramble(it, orderMap) }
+            val name = spans.getOrNull(0).orEmpty()
+            val date = spans.getOrNull(1).orEmpty()
             SChapter(
                 url = chapterUrl.toHttpUrl().encodedPath,
                 name = name,

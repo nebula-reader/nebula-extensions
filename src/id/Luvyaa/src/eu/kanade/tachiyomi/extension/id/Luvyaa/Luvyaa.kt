@@ -426,12 +426,16 @@ abstract class Luvyaa : KeiSource() {
      * Render halaman baca di WebView dan ambil panel yang sudah terakit
      * situs: mapping potongan (slice:), ekspor canvas (canvas:), atau
      * URL img biasa (img:) sebagai cadangan terakhir.
+     *
+     * v1.6.25: JS resolve parsial jauh lebih awal (deadline keras 18 detik,
+     * bukan 65) supaya panel pertama tampil <~20 detik di HP; timeout
+     * WebView 25 detik cuma pengaman kalau JS-nya sendiri macet.
      */
     private suspend fun webViewPages(chapterUrl: String): List<Page> {
         val results = try {
-            runWebView<List<String>>(timeout = 75.seconds) {
+            runWebView<List<String>>(timeout = 25.seconds) {
                 userAgent = headers["User-Agent"] ?: ""
-                poll(300.milliseconds) {
+                poll(250.milliseconds) {
                     evaluateJs(
                         """
                         (() => {
@@ -444,15 +448,19 @@ abstract class Luvyaa : KeiSource() {
                                     captures: new Map(),
                                     capturing: new Set(),
                                     captureFailed: 0,
+                                    captureRetry: new Map(),
                                     dataCache: new Map(),
                                     nat: {},
                                     expected: 0,
-                                    expectedAt: 0,
+                                    expectedAt: -10000,
                                     container: null,
                                     mechanism: false,
                                     tainted: false,
                                     lastKey: '',
                                     stableSince: Date.now(),
+                                    lastCount: -1,
+                                    countSince: Date.now(),
+                                    lastScan: -1000,
                                     lastHeight: 0,
                                     heightSince: Date.now(),
                                     bottomSince: 0
@@ -505,7 +513,7 @@ abstract class Luvyaa : KeiSource() {
                             const offY = cont ? cont.scrollTop - contRect.top : window.scrollY;
                             // Perkiraan jumlah panel dari payload Next.js di script halaman,
                             // buat tahu koleksi sudah lengkap sebelum sampai bawah.
-                            if (!S.expected || elapsed - S.expectedAt > 4000) {
+                            if (!S.expected && elapsed - S.expectedAt > 4000) {
                                 S.expectedAt = elapsed;
                                 try {
                                     const found = new Map();
@@ -585,8 +593,14 @@ abstract class Luvyaa : KeiSource() {
                                 if (tok === 'right' || tok === 'bottom') return basis - bgBasis;
                                 return parseFloat(tok) || 0;
                             };
+                            // Scan DOM berat (background/img/canvas/root) cukup
+                            // ~2x/detik; poll 250ms tetap buat scroll + cek
+                            // resolve. Scan tiap poll bikin main thread WebView
+                            // di HP low-end keteteran dan capture ikut lambat.
+                            const scanDue = elapsed - S.lastScan >= 550;
+                            if (scanDue) S.lastScan = elapsed;
                             // Potongan lewat background-image (termasuk ::before/::after).
-                            document.querySelectorAll('div,span,figure,section,a,li').forEach(el => {
+                            (scanDue ? document.querySelectorAll('div,span,figure,section,a,li') : []).forEach(el => {
                                 if (el.closest(badBox)) return;
                                 const r = el.getBoundingClientRect();
                                 if (r.width < 12 || r.height < 100) return;
@@ -637,7 +651,7 @@ abstract class Luvyaa : KeiSource() {
                             });
                             // Potongan lewat <img>: strip element (object-fit none + object-position),
                             // clip-path, atau wrapper overflow-hidden di rantai ancestor mana pun.
-                            document.querySelectorAll('img').forEach(img => {
+                            (scanDue ? document.querySelectorAll('img') : []).forEach(img => {
                                 if (img.closest(badBox)) return;
                                 const dataSrc = img.getAttribute('data-src') ||
                                     img.getAttribute('data-lazy-src');
@@ -734,7 +748,7 @@ abstract class Luvyaa : KeiSource() {
                             // Diekspor segera dan disimpan, supaya panel yang dibuang
                             // virtualisasi DOM tidak hilang dari koleksi.
                             const canvasGroups = new Map();
-                            document.querySelectorAll('canvas').forEach(cv => {
+                            (scanDue ? document.querySelectorAll('canvas') : []).forEach(cv => {
                                 if (cv.closest(badBox)) return;
                                 const r = cv.getBoundingClientRect();
                                 if (r.width < 12 || r.height < 150 || !cv.width || !cv.height) return;
@@ -786,7 +800,16 @@ abstract class Luvyaa : KeiSource() {
                             // perlu menebak mapping potongan/canvas/seed situs.
                             const fetchData = (url) => {
                                 if (!S.dataCache.has(url)) {
-                                    S.dataCache.set(url, fetch(url, { credentials: 'include' })
+                                    // Fetch strip tanpa timeout bisa gantung
+                                    // selamanya dan mengunci capture panelnya.
+                                    const ctrl = typeof AbortController !== 'undefined'
+                                        ? new AbortController() : null;
+                                    const timer = ctrl
+                                        ? setTimeout(() => ctrl.abort(), 6000) : null;
+                                    const job = fetch(url, {
+                                        credentials: 'include',
+                                        signal: ctrl ? ctrl.signal : undefined
+                                    })
                                         .then(r => r.ok ? r.blob() : null)
                                         .then(b => b ? new Promise(res => {
                                             const fr = new FileReader();
@@ -794,7 +817,16 @@ abstract class Luvyaa : KeiSource() {
                                             fr.onerror = () => res(null);
                                             fr.readAsDataURL(b);
                                         }) : null)
-                                        .catch(() => null));
+                                        .catch(() => null)
+                                        .then(d => {
+                                            if (timer) clearTimeout(timer);
+                                            // Gagal/timeout jangan di-cache
+                                            // selamanya: capture berikutnya
+                                            // boleh coba lagi.
+                                            if (!d) S.dataCache.delete(url);
+                                            return d;
+                                        });
+                                    S.dataCache.set(url, job);
                                 }
                                 return S.dataCache.get(url);
                             };
@@ -811,7 +843,9 @@ abstract class Luvyaa : KeiSource() {
                                     try { c.style.cssText = getComputedStyle(o).cssText; } catch (e) {}
                                     c.removeAttribute('id');
                                     if (c.tagName === 'IMG') {
-                                        const src = o.currentSrc || o.src;
+                                        const src = o.getAttribute('data-src') ||
+                                            o.getAttribute('data-lazy-src') ||
+                                            o.currentSrc || o.src;
                                         c.removeAttribute('srcset');
                                         c.removeAttribute('loading');
                                         if (src && !src.startsWith('data:')) {
@@ -862,7 +896,7 @@ abstract class Luvyaa : KeiSource() {
                                         i.onerror = rej;
                                         i.src = url;
                                     });
-                                    const scale = Math.min(2, 1080 / r.width);
+                                    const scale = Math.min(1.75, 900 / r.width);
                                     const out = document.createElement('canvas');
                                     out.width = Math.round(r.width * scale);
                                     out.height = Math.round(r.height * scale);
@@ -870,13 +904,13 @@ abstract class Luvyaa : KeiSource() {
                                     ctx.fillStyle = '#fff';
                                     ctx.fillRect(0, 0, out.width, out.height);
                                     ctx.drawImage(im, 0, 0, out.width, out.height);
-                                    return out.toDataURL('image/jpeg', 0.87);
+                                    return out.toDataURL('image/jpeg', 0.85);
                                 } finally {
                                     URL.revokeObjectURL(url);
                                 }
                             };
                             const roots = [];
-                            document.querySelectorAll('div,figure,section,article,li').forEach(el => {
+                            (scanDue ? document.querySelectorAll('div,figure,section,article,li') : []).forEach(el => {
                                 if (el.closest(badBox)) return;
                                 const r = el.getBoundingClientRect();
                                 if (r.width < window.innerWidth * 0.75) return;
@@ -886,24 +920,58 @@ abstract class Luvyaa : KeiSource() {
                             });
                             const leafRoots = roots.filter(a => !roots.some(b =>
                                 b !== a && a.el.contains(b.el) && b.r.height >= a.r.height * 0.7));
+                            // Capture maks 3 barengan, panel paling atas dulu.
+                            // Tanpa batas, belasan foreignObject + fetch strip
+                            // barengan bikin HP low-end dan jaringan lambat
+                            // macet; capture yang gantung juga bikin
+                            // S.capturing tidak pernah kosong sehingga resolve
+                            // tidak pernah jalan sampai deadline lama.
+                            leafRoots.sort((a, b) => a.top - b.top);
                             leafRoots.forEach(root => {
+                                if (S.capturing.size >= 3) return;
                                 const key = Math.round(root.top / 50);
                                 if (S.captures.has(key) || S.capturing.has(key)) return;
-                                if (root.r.top > vh * 1.5) return;
+                                if (root.r.top > vh * 2) return;
+                                // Panel yang capture-nya gagal jangan di-retry
+                                // tiap poll (clone + inline style itu mahal):
+                                // jeda 4 detik, menyerah setelah 3x gagal dan
+                                // biar strategi slice/canvas yang menangani.
+                                const retry = S.captureRetry.get(key);
+                                if (retry && (retry.n >= 3 || Date.now() < retry.at)) return;
+                                // Strip diambil fetchData langsung dari
+                                // src/data-src, jadi capture tidak harus nunggu
+                                // img complete. Tapi panel yang img-nya belum
+                                // termuat ditahan dulu selagi masih aman di
+                                // layar (layout strip bisa belum final); baru
+                                // ditangkap paksa kalau sudah mau lewat layar
+                                // (rawan dibuang virtualisasi) atau sudah
+                                // >10 detik, daripada panelnya hilang.
                                 const imgs = Array.from(root.el.querySelectorAll('img'));
-                                if (imgs.length && imgs.some(i => !i.complete || !i.naturalWidth)) return;
+                                const hasSrc = imgs.some(i => i.getAttribute('data-src') ||
+                                    i.getAttribute('data-lazy-src') || i.currentSrc || i.src);
+                                if (imgs.length && !hasSrc) return;
+                                const allComplete = imgs.every(i => i.complete && i.naturalWidth);
+                                if (!allComplete && root.r.bottom > vh * 0.5 &&
+                                    elapsed < 10000) return;
                                 S.capturing.add(key);
-                                captureRoot(root).then(d => {
+                                const finish = (d) => {
                                     S.capturing.delete(key);
                                     if (d && d.length > 20000) {
                                         S.captures.set(key, { dy: root.top, dh: root.r.height, data: d });
+                                        S.captureRetry.delete(key);
                                     } else {
                                         S.captureFailed++;
+                                        const prev = S.captureRetry.get(key);
+                                        S.captureRetry.set(key, {
+                                            n: (prev ? prev.n : 0) + 1,
+                                            at: Date.now() + 4000
+                                        });
                                     }
-                                }).catch(() => {
-                                    S.capturing.delete(key);
-                                    S.captureFailed++;
-                                });
+                                };
+                                Promise.race([
+                                    captureRoot(root),
+                                    new Promise(res => setTimeout(() => res(null), 7000))
+                                ]).then(finish).catch(() => finish(null));
                             });
                             // Rakit panel slice yang valid.
                             const slicePanels = [];
@@ -969,41 +1037,68 @@ abstract class Luvyaa : KeiSource() {
                                 S.lastHeight = scrollHeight;
                                 S.heightSince = Date.now();
                             }
+                            if (count !== S.lastCount) {
+                                S.lastCount = count;
+                                S.countSince = Date.now();
+                            }
+                            const countStableMs = Date.now() - S.countSince;
                             const atBottom = scrollTop + vh >= scrollHeight - 80;
                             if (atBottom) {
                                 if (!S.bottomSince) S.bottomSince = Date.now();
                             } else {
                                 S.bottomSince = 0;
                             }
-                            const stableMs = Date.now() - S.stableSince;
-                            const heightStableMs = Date.now() - S.heightSince;
                             const bottomMs = S.bottomSince ? Date.now() - S.bottomSince : 0;
-                            // Lengkap hanya kalau: sampai bawah + stabil, atau jumlah panel
-                            // mencapai perkiraan payload dan panel terakhir dekat akhir dokumen,
-                            // atau dokumen pendek dan stabil. Tidak ada resolve parsial.
-                            const complete = count >= 1 && elapsed > 2500 && S.capturing.size === 0 && (
-                                (atBottom && bottomMs > 2500 && stableMs > 2500 && heightStableMs > 2500) ||
-                                (S.expected >= 5 && count >= S.expected && stableMs > 1000 &&
-                                    lastBottom >= scrollHeight * 0.88) ||
-                                (scrollHeight <= vh * 1.2 && stableMs > 2000)
-                            );
+                            // v1.6.25: jangan tahan reader sampai koleksi
+                            // lengkap (deadline lama 65 detik = muter-muter di
+                            // HP). Panel terkumpul adalah awalan chapter yang
+                            // urut; tampilkan begitu masuk akal.
+                            const complete = count >= 1 && elapsed > 2000 &&
+                                S.capturing.size === 0 && (
+                                    (atBottom && bottomMs > 1200 && countStableMs > 1200) ||
+                                    (S.expected >= 5 && count >= S.expected &&
+                                        countStableMs > 800 &&
+                                        lastBottom >= scrollHeight * 0.8) ||
+                                    (scrollHeight <= vh * 1.2 && countStableMs > 1500)
+                                );
                             if (complete) return panels.map(p => p.value);
-                            if (elapsed > 65000) {
-                                if (capturePanels.length && capturePanels.length >= panels.length) {
-                                    return capturePanels.map(p => p.value);
-                                }
-                                if (S.mechanism || S.tainted) {
+                            // Parsial awal: >=3 panel dan jumlahnya berhenti
+                            // nambah sebentar. Kalau perkiraan payload bilang
+                            // masih jauh dari lengkap, beri waktu kumpul
+                            // sampai 13 detik dulu sebelum menyerah parsial.
+                            // Capture yang masih jalan tapi 3 detik tidak
+                            // menghasilkan panel tidak boleh menahan resolve.
+                            const farFromExpected = S.expected >= 10 &&
+                                count < S.expected * 0.6;
+                            const partial = countStableMs > 1200 &&
+                                (S.capturing.size === 0 || countStableMs > 3000) && (
+                                    (count >= 3 && elapsed > 7000 && !farFromExpected &&
+                                        (scrollTop > vh * 1.5 || atBottom)) ||
+                                    (count >= 3 && elapsed > 13000) ||
+                                    (count >= 1 && elapsed > 15000)
+                                );
+                            if (partial) return panels.map(p => p.value);
+                            // Deadline keras 18 detik: hasil apa pun yang ada
+                            // (>=1 panel dari strategi terpilih) dikembalikan,
+                            // tidak dibuang. Nol panel + mekanisme teracak
+                            // terdeteksi = error jelas, bukan payload mentah
+                            // strip acak. Nol + tanpa mekanisme = [] supaya
+                            // fallback payload/HTML di Kotlin tetap jalan.
+                            if (elapsed > 18000) {
+                                if (count >= 1) return panels.map(p => p.value);
+                                if (S.mechanism || S.tainted || S.captureFailed > 0) {
                                     return ['incomplete:' + count + '/' + S.expected];
-                                }
-                                if (normalPanels.length && atBottom) {
-                                    return normalPanels.map(p => p.value);
                                 }
                                 return [];
                             }
-                            // Scroll pelan supaya panel lazy/virtual tidak terlewat:
-                            // 0,55 layar per poll, di kontainer yang benar.
-                            if (elapsed > 900 && !atBottom) {
-                                const step = vh * 0.55;
+                            // Scroll di kontainer yang benar, lebih cepat dari
+                            // 0,55 layar lama karena capture tidak lagi nunggu
+                            // img complete dan jendela capture 2 layar. Kalau
+                            // capture jenuh (3 jalan), scroll diperlambat
+                            // supaya panel tidak keburu dibuang virtualisasi
+                            // sebelum sempat ditangkap.
+                            if (elapsed > 600 && !atBottom) {
+                                const step = vh * (S.capturing.size >= 3 ? 0.35 : 0.7);
                                 if (cont) {
                                     cont.scrollTop += step;
                                     cont.dispatchEvent(new Event('scroll', { bubbles: true }));
@@ -1030,9 +1125,12 @@ abstract class Luvyaa : KeiSource() {
         } catch (_: WebViewTimeoutException) {
             return emptyList()
         }
-        if (results.any { it.startsWith("incomplete:") }) {
+        val incomplete = results.firstOrNull { it.startsWith("incomplete:") }
+        if (incomplete != null) {
+            val detail = incomplete.removePrefix("incomplete:")
             throw IOException(
-                "Panel chapter Luvyaa belum terkumpul semua, coba buka lagi chapter ini",
+                "Panel chapter Luvyaa tidak termuat ($detail panel terkumpul), " +
+                    "cek koneksi lalu buka lagi chapter ini",
             )
         }
         val slices = results.filter { it.startsWith("slice:") }

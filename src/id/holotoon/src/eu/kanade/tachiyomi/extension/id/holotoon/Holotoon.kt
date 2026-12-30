@@ -96,7 +96,8 @@ abstract class Holotoon : KeiSource() {
         val response = chain.proceed(request)
         val checkUrl = response.request.url
         if (checkUrl.encodedPath != "/verify-visitor") return response
-        val siteKey = response.asJsoup().selectFirst("#visitor-gate-root")!!.attr("data-site-key")
+        val siteKey = response.asJsoup().selectFirst("#visitor-gate-root")?.attr("data-site-key")?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Verifikasi kunjungan gagal, coba lagi")
 
         visitorCheck.pass(chain.call(), passedBefore) {
             val token = getTurnstileToken(checkUrl.toString(), siteKey, action = "visitor-gate")
@@ -145,12 +146,14 @@ abstract class Holotoon : KeiSource() {
         val document = client.get(url, Fetch.DOCUMENT).asJsoup()
         val hiddenClasses = document.hiddenClasses()
 
-        val mangas = document.selectFirst("#browse-grid-view")!!.select("a[href^=/comic/]")
+        val grid = document.selectFirst("#browse-grid-view") ?: return MangasPage(emptyList(), false)
+        val mangas = grid.select("a[href^=/comic/]")
             .filter { it.isShown(hiddenClasses) }
-            .map { card ->
+            .mapNotNull { card ->
+                val title = card.selectFirst("h3")?.text()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 SManga(
                     url = getUrlWithoutDomain(card.absUrl("href")),
-                    title = card.selectFirst("h3")!!.text(),
+                    title = title,
                     thumbnailUrl = card.selectFirst("img")?.let { it.attrOrNull("abs:data-src") ?: it.attrOrNull("abs:src") },
                 )
             }
@@ -179,7 +182,8 @@ abstract class Holotoon : KeiSource() {
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.host != baseUrl.toHttpUrl().host || url.pathSegments[0] !in listOf("comic", "komik")) return null
+        val firstSegment = url.pathSegments.getOrNull(0)
+        if (url.host != baseUrl.toHttpUrl().host || (firstSegment != "comic" && firstSegment != "komik")) return null
         val slug = url.pathSegments.getOrNull(1) ?: return null
         val path = "/comic/$slug"
         return parseDetails(client.get("$baseUrl$path", Fetch.DOCUMENT).asJsoup(), path).apply { initialized = true }
@@ -187,8 +191,10 @@ abstract class Holotoon : KeiSource() {
 
     private fun parseDetails(document: Document, path: String): SManga {
         val hiddenClasses = document.hiddenClasses()
-        val titleElement = document.select("h1").first { it.isShown(hiddenClasses) }
-        val details = titleElement.parent()!!
+        val titleElement = document.select("h1").firstOrNull { it.isShown(hiddenClasses) }
+            ?: document.selectFirst("h1")
+            ?: throw IOException("Judul tidak ditemukan, coba lagi")
+        val details = titleElement.parent() ?: titleElement
         val title = titleElement.text()
         val badges = details.select("> div:first-child > span").map { it.text().lowercase() }
         val synopsis = document.selectFirst("[data-synopsis-id-cls]")
@@ -197,7 +203,7 @@ abstract class Holotoon : KeiSource() {
         return SManga(
             url = path,
             title = title,
-            altTitles = document.selectFirst("p:has(> span:containsOwn(Judul alternatif))")?.ownTextOrNull()?.split(" / ").orEmpty(),
+            altTitles = document.selectFirst("p:has(> span:containsOwn(Judul alternatif))")?.ownTextOrNull()?.split(" / ")?.filter { it.isNotBlank() }.orEmpty(),
             thumbnailUrl = document.select("img[alt]")
                 .firstOrNull { it.attr("alt") == title && it.isShown(hiddenClasses) }
                 ?.attrOrNull("abs:src"),
@@ -207,7 +213,7 @@ abstract class Holotoon : KeiSource() {
             originalLanguage = badges.firstNotNullOfOrNull(::comicTypeLanguage),
             // 0.00 means no rating
             rating = SManga.Rating.of(
-                details.selectFirst("span:containsOwn(/ 10)")?.previousElementSibling()?.text()?.toDouble()?.takeIf { it > 0 },
+                details.selectFirst("span:containsOwn(/ 10)")?.previousElementSibling()?.text()?.toDoubleOrNull()?.takeIf { it > 0 },
                 max = 10,
             ),
             genres = details.select("a[href^=/browse?genre]").filter { it.isShown(hiddenClasses) }.map { it.text() },
@@ -224,7 +230,7 @@ abstract class Holotoon : KeiSource() {
 
     private fun parseChapters(document: Document): List<SChapter> {
         val hiddenClasses = document.hiddenClasses()
-        val rowNames = document.selectFirst("[data-chapter-row-cls]")!!
+        val rowNames = document.selectFirst("[data-chapter-row-cls]") ?: return emptyList()
         val numberAttr = rowNames.attr("data-row-search-attr")
 
         return document.getElementsByClass(rowNames.attr("data-chapter-row-cls"))
@@ -256,8 +262,9 @@ abstract class Holotoon : KeiSource() {
 
         return document.select("[data-page-wrap]")
             .filter { it.isShown(hiddenClasses) }
-            .sortedBy { it.attr("data-page-idx").toInt() }
-            .mapIndexed { index, page -> Page(index, imageUrl = page.selectFirst("img")!!.absUrl("src")) }
+            .sortedBy { it.attr("data-page-idx").toIntOrNull() ?: Int.MAX_VALUE }
+            .mapNotNull { page -> page.selectFirst("img")?.absUrl("src")?.takeIf { it.isNotEmpty() } }
+            .mapIndexed { index, imageUrl -> Page(index, imageUrl = imageUrl) }
     }
 
     private fun parseRelativeDate(text: String?): Long {

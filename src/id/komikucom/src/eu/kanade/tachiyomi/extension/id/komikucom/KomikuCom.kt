@@ -21,7 +21,7 @@ import okhttp3.Response
 @Source
 abstract class KomikuCom : KeiSource() {
 
-    private val apiUrl = "https://01.komiku.asia/api/v2"
+    private val apiUrl = "https://02.komiku.asia/api/v2"
 
     override fun Headers.Builder.configureHeaders(): Headers.Builder = apply {
         add("Accept", "application/json, text/plain, */*")
@@ -118,10 +118,11 @@ abstract class KomikuCom : KeiSource() {
             manga = { (resolved ?: if (fetchDetails) getComic(slug) else null)?.toSManga() ?: manga },
             chapters = {
                 if (fetchChapters) {
-                    val comicId = memoId ?: resolved!!.id.toString()
+                    // A missing/corrupt memo id falls back to the fetched comic instead of crashing
+                    val comicId = memoId?.toIntOrNull() ?: resolved?.id ?: getComic(slug).id
                     client.get("$apiUrl/comics/$comicId/chapters", Fetch.XHR)
                         .parseAs<List<ChapterDto>>()
-                        .map { it.toSChapter(comicId.toInt(), slug) }
+                        .map { it.toSChapter(comicId, slug) }
                 } else {
                     chapters
                 }
@@ -144,8 +145,8 @@ abstract class KomikuCom : KeiSource() {
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val segments = chapter.url.split("/").filter { it.isNotEmpty() }
-        val comicId = segments.getOrNull(0)
-        val chapterId = segments.getOrNull(1)
+        val comicId = segments.getOrNull(0) ?: return emptyList()
+        val chapterId = segments.getOrNull(1) ?: return emptyList()
         return client.get("$apiUrl/comics/$comicId/chapters/id/$chapterId", Fetch.XHR)
             .parseAs<ChapterDetailDto>()
             .toPageList()

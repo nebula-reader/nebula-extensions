@@ -55,12 +55,12 @@ abstract class MikoRoku : KeiSource() {
         val type = filters.firstInstanceOrNull<TypeFilter>()?.selected
         val genre = filters.firstInstanceOrNull<GenreFilter>()?.selected
         val entries = fetchCatalog()
-            .filter { it.title!!.contains(query, ignoreCase = true) || it.altTitle.orEmpty().contains(query, ignoreCase = true) }
+            .filter { it.title.orEmpty().contains(query, ignoreCase = true) || it.altTitle.orEmpty().contains(query, ignoreCase = true) }
             .filter { type == null || it.isNsfw == (type == "hentai") }
             .filter { genre == null || it.genres.orEmpty().any { tag -> tag.equals(genre, ignoreCase = true) } }
         val sorted = when (filters.firstInstanceOrNull<SortFilter>()?.selected) {
-            "az" -> entries.sortedBy { it.title!!.lowercase() }
-            "za" -> entries.sortedByDescending { it.title!!.lowercase() }
+            "az" -> entries.sortedBy { it.title.orEmpty().lowercase() }
+            "za" -> entries.sortedByDescending { it.title.orEmpty().lowercase() }
             else -> entries.sortedByDescending { it.updatedAt ?: 0L }
         }
         return MangasPage(sorted.map { it.toSManga() }, false)
@@ -130,10 +130,10 @@ abstract class MikoRoku : KeiSource() {
         val url = BLOGGER_FEED.toHttpUrl().newBuilder()
             .addQueryParameter("alt", "json")
             .addQueryParameter("max-results", "500")
-            .addQueryParameter("q", manga.title!!)
+            .addQueryParameter("q", manga.title ?: manga.slug)
             .build()
         // The site matches posts on its title or slug, ignoring keys under 8 characters
-        val seriesKeys = listOf(manga.title, manga.slug).map { it.searchKey() }.filter { it.length >= 8 }
+        val seriesKeys = listOfNotNull(manga.title, manga.slug).map { it.searchKey() }.filter { it.length >= 8 }
         // The site loads the feed as JSONP
         return client.get(url, Fetch.SCRIPT).parseAs<BloggerFeedDto>().feed.entry
             .filter { entry -> entry.title.text.searchKey().let { title -> seriesKeys.any(title::contains) } }
@@ -177,8 +177,8 @@ abstract class MikoRoku : KeiSource() {
         val genres = current?.genres.orEmpty().mapTo(mutableSetOf()) { it.trim().lowercase() }
         val titleKey = (current?.title ?: manga.title).searchKey()
         return catalog
-            .distinctBy { it.title!!.searchKey() }
-            .filter { it.slug != manga.url && it.title!!.searchKey() != titleKey }
+            .distinctBy { it.title.orEmpty().searchKey() }
+            .filter { it.slug != manga.url && it.title.orEmpty().searchKey() != titleKey }
             .sortedWith(
                 compareByDescending<MangaDto> { other -> other.genres.orEmpty().count { it.lowercase() in genres } }
                     .thenBy { fnv1a("${manga.url}:${it.slug}") }
