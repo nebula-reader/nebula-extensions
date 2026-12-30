@@ -2132,12 +2132,12 @@
         "name": "Softkomik",
         "packageName": "eu.kanade.tachiyomi.extension.id.softkomik",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.softkomik-v1.6.8.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.softkomik-v1.6.9.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.softkomik.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106008,
-        "versionName": "1.6.8",
+        "versionCode": 106009,
+        "versionName": "1.6.9",
         "contentWarning": "CONTENT_WARNING_SAFE",
         "sources": [
           {
