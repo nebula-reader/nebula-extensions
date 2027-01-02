@@ -181,7 +181,7 @@ abstract class Pojokmanga : KeiSource() {
         val document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
         return document.select(".pub-reader-img img").mapIndexed { index, img ->
             Page(index, imageUrl = img.imgAttr())
-        }.filter { it.imageUrl.isNotEmpty() }
+        }.filter { !it.imageUrl.isNullOrEmpty() }
     }
 
     // ============================== Filters ===============================
