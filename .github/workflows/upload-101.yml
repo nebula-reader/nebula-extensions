@@ -1,0 +1,44 @@
+name: upload-101
+on:
+  push:
+    branches: [repo]
+    paths: ['.github/workflows/upload-101.yml']
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: repo
+      - name: extract
+        run: |
+          mkdir -p /tmp/u apk icon
+          unzip -o upload-101.zip -d /tmp/u
+          find /tmp/u -name '*.apk' -exec cp -f {} apk/ \;
+          find /tmp/u -path '*/icon/*' -type f -exec cp -f {} icon/ \;
+          ls apk | wc -l; ls icon | wc -l; ls /tmp/u
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: apk
+        run: |
+          git add apk/
+          git diff --cached --quiet || git commit -m 'Upload 7 APK'
+          git push
+      - name: icon
+        run: |
+          git add icon/
+          git diff --cached --quiet || git commit -m 'Upload 7 icon'
+          git push
+      - name: index
+        run: |
+          for f in index.json index.min.json repo.json; do cp -f "$(find /tmp/u -name $f | head -1)" "$f"; done
+          git add index.json index.min.json repo.json
+          git diff --cached --quiet || git commit -m 'Upload index.json index.min.json repo.json'
+          git push
+      - name: cleanup
+        run: |
+          git rm -q upload-101.zip .github/workflows/upload-101.yml
+          git commit -m 'Bersihkan file sementara upload-101'
+          git push
