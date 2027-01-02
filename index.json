@@ -1139,6 +1139,28 @@
         ]
       },
       {
+        "name": "Komikani",
+        "packageName": "eu.kanade.tachiyomi.extension.id.komikani",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikani-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikani.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -4394784011412897003,
+            "name": "Komikani",
+            "language": "id",
+            "homeUrl": "https://komikani.web.id",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "Komikapk",
         "packageName": "eu.kanade.tachiyomi.extension.id.komikapk",
         "resources": {
@@ -1199,6 +1221,28 @@
             "name": "VoraToon",
             "language": "id",
             "homeUrl": "https://voratoon.co",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Komikcast",
+        "packageName": "eu.kanade.tachiyomi.extension.id.komikcastgg",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikcastgg-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikcastgg.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 3287189578835787457,
+            "name": "Komikcast",
+            "language": "id",
+            "homeUrl": "https://komikcast.gg",
             "mirrorUrls": [],
             "message": null
           }
@@ -1535,6 +1579,28 @@
         ]
       },
       {
+        "name": "Kuzenime",
+        "packageName": "eu.kanade.tachiyomi.extension.id.kuzenime",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.kuzenime-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.kuzenime.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -8340431611252648083,
+            "name": "Kuzenime",
+            "language": "id",
+            "homeUrl": "https://kuzenime.web.id",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "LepoyTL",
         "packageName": "eu.kanade.tachiyomi.extension.id.lepoytl",
         "resources": {
@@ -1683,6 +1749,28 @@
             "name": "Mangalay",
             "language": "id",
             "homeUrl": "http://mangalay.blogspot.com",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "MangaQuill",
+        "packageName": "eu.kanade.tachiyomi.extension.id.mangaquill",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.mangaquill-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.mangaquill.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 4339351137872521653,
+            "name": "MangaQuill",
+            "language": "id",
+            "homeUrl": "https://www.mangaquill.com/id",
             "mirrorUrls": [],
             "message": null
           }
@@ -1953,6 +2041,50 @@
         ]
       },
       {
+        "name": "MizuManga",
+        "packageName": "eu.kanade.tachiyomi.extension.id.mizumanga",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.mizumanga-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.mizumanga.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 7469204860034348026,
+            "name": "MizuManga",
+            "language": "id",
+            "homeUrl": "https://mizumanga.org",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Murunime",
+        "packageName": "eu.kanade.tachiyomi.extension.id.murunime",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.murunime-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.murunime.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 621973128027573438,
+            "name": "Murunime",
+            "language": "id",
+            "homeUrl": "https://murunime.blog",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "MyNimeku",
         "packageName": "eu.kanade.tachiyomi.extension.id.mynimeku",
         "resources": {
@@ -2167,6 +2299,28 @@
             "name": "Pojokmanga",
             "language": "id",
             "homeUrl": "https://pojokmanga.io",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "QueenKomik",
+        "packageName": "eu.kanade.tachiyomi.extension.id.queenkomik",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.queenkomik-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.queenkomik.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -1709677314089442084,
+            "name": "QueenKomik",
+            "language": "id",
+            "homeUrl": "https://queenkomik.com",
             "mirrorUrls": [],
             "message": null
           }
