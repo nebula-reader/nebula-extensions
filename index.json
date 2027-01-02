@@ -765,15 +765,37 @@
         ]
       },
       {
+        "name": "BacaManga",
+        "packageName": "eu.kanade.tachiyomi.extension.id.bacamanga",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.bacamanga-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.bacamanga.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 7367906623156459953,
+            "name": "BacaManga",
+            "language": "id",
+            "homeUrl": "https://bacamanga.io",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "Bacami",
         "packageName": "eu.kanade.tachiyomi.extension.id.bacami",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.bacami-v1.6.4.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.bacami-v1.6.5.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.bacami.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106004,
-        "versionName": "1.6.4",
+        "versionCode": 106005,
+        "versionName": "1.6.5",
         "contentWarning": "CONTENT_WARNING_SAFE",
         "sources": [
           {
@@ -834,12 +856,12 @@
         "name": "CosmicScans",
         "packageName": "eu.kanade.tachiyomi.extension.id.cosmicscansid",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.cosmicscansid-v1.6.7.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.cosmicscansid-v1.6.8.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.cosmicscansid.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106007,
-        "versionName": "1.6.7",
+        "versionCode": 106008,
+        "versionName": "1.6.8",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -847,6 +869,28 @@
             "name": "CosmicScans",
             "language": "id",
             "homeUrl": "https://cosmictoon.to",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "DexKomik",
+        "packageName": "eu.kanade.tachiyomi.extension.id.dexkomik",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.dexkomik-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.dexkomik.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 5790550219325287342,
+            "name": "DexKomik",
+            "language": "id",
+            "homeUrl": "https://dexkomik.web.id",
             "mirrorUrls": [],
             "message": null
           }
@@ -1095,6 +1139,28 @@
         ]
       },
       {
+        "name": "Komikapk",
+        "packageName": "eu.kanade.tachiyomi.extension.id.komikapk",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikapk-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikapk.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 4184774798029746956,
+            "name": "Komikapk",
+            "language": "id",
+            "homeUrl": "https://komikapk.app",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "Komik AV",
         "packageName": "eu.kanade.tachiyomi.extension.id.komikav",
         "resources": {
@@ -1205,6 +1271,28 @@
         ]
       },
       {
+        "name": "KomikKita",
+        "packageName": "eu.kanade.tachiyomi.extension.id.komikkita",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikkita-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikkita.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 1639679974332671540,
+            "name": "KomikKita",
+            "language": "id",
+            "homeUrl": "https://komikkita.vip",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "Komikmu",
         "packageName": "eu.kanade.tachiyomi.extension.id.komikmu",
         "resources": {
@@ -1230,12 +1318,12 @@
         "name": "KomikNesia",
         "packageName": "eu.kanade.tachiyomi.extension.id.komiknesia",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komiknesia-v1.6.8.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komiknesia-v1.6.9.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komiknesia.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106008,
-        "versionName": "1.6.8",
+        "versionCode": 106009,
+        "versionName": "1.6.9",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -1374,7 +1462,29 @@
             "id": -733951719041551080,
             "name": "Komiku.com",
             "language": "id",
-            "homeUrl": "https://02.komiku.asia",
+            "homeUrl": "https://01.komiku.asia",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "KomikWeb",
+        "packageName": "eu.kanade.tachiyomi.extension.id.komikweb",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.komikweb-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.komikweb.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 2178700047819574797,
+            "name": "KomikWeb",
+            "language": "id",
+            "homeUrl": "https://komikweb.com",
             "mirrorUrls": [],
             "message": null
           }
@@ -1535,6 +1645,28 @@
         ]
       },
       {
+        "name": "Mangaku",
+        "packageName": "eu.kanade.tachiyomi.extension.id.mangaku",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.mangaku-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.mangaku.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 5933657200789309472,
+            "name": "Mangaku",
+            "language": "id",
+            "homeUrl": "https://mangaku.website",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "Mangalay",
         "packageName": "eu.kanade.tachiyomi.extension.id.mangalay",
         "resources": {
@@ -1595,6 +1727,50 @@
             "name": "Ikiru",
             "language": "id",
             "homeUrl": "https://v1.ikiru.ws",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Mangazuki",
+        "packageName": "eu.kanade.tachiyomi.extension.id.mangazuki",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.mangazuki-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.mangazuki.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -3540815325792224332,
+            "name": "Mangazuki",
+            "language": "id",
+            "homeUrl": "https://www.mangazuki.org/id",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Manhua.id",
+        "packageName": "eu.kanade.tachiyomi.extension.id.manhuaid",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.manhuaid-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.manhuaid.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": -7686795931958751197,
+            "name": "Manhua.id",
+            "language": "id",
+            "homeUrl": "https://manhua.id",
             "mirrorUrls": [],
             "message": null
           }
@@ -1683,6 +1859,28 @@
             "name": "Manhwa List",
             "language": "id",
             "homeUrl": "https://m1.manhwalist.my.id",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Manhwanesia",
+        "packageName": "eu.kanade.tachiyomi.extension.id.manhwanesia",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.manhwanesia-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.manhwanesia.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 6489028999973361420,
+            "name": "Manhwanesia",
+            "language": "id",
+            "homeUrl": "https://read.manhwanesia.id",
             "mirrorUrls": [],
             "message": null
           }
@@ -1802,12 +2000,12 @@
         "name": "Natsu",
         "packageName": "eu.kanade.tachiyomi.extension.id.natsu",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.natsu-v1.6.44.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.natsu-v1.6.45.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.natsu.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106044,
-        "versionName": "1.6.44",
+        "versionCode": 106045,
+        "versionName": "1.6.45",
         "contentWarning": "CONTENT_WARNING_SAFE",
         "sources": [
           {
@@ -1887,15 +2085,37 @@
         ]
       },
       {
+        "name": "Noveluna",
+        "packageName": "eu.kanade.tachiyomi.extension.id.noveluna",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.noveluna-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.noveluna.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 2687570380569670118,
+            "name": "Noveluna",
+            "language": "id",
+            "homeUrl": "https://noveluna.arthacodestudio.com/id",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
         "name": "Omicaso",
         "packageName": "eu.kanade.tachiyomi.extension.id.omicaso",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.omicaso-v1.6.7.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.omicaso-v1.6.8.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.omicaso.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106007,
-        "versionName": "1.6.7",
+        "versionCode": 106008,
+        "versionName": "1.6.8",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -1925,6 +2145,28 @@
             "name": "Ota Scans",
             "language": "id",
             "homeUrl": "https://yurilab.top",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "Pojokmanga",
+        "packageName": "eu.kanade.tachiyomi.extension.id.pojokmanga",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.pojokmanga-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.pojokmanga.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 3775690482992745466,
+            "name": "Pojokmanga",
+            "language": "id",
+            "homeUrl": "https://pojokmanga.io",
             "mirrorUrls": [],
             "message": null
           }
@@ -1978,12 +2220,12 @@
         "name": "Rosyscans",
         "packageName": "eu.kanade.tachiyomi.extension.id.rosyscans",
         "resources": {
-          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.rosyscans-v1.6.3.apk",
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.rosyscans-v1.6.4.apk",
           "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.rosyscans.png"
         },
         "extensionLib": "1.6",
-        "versionCode": 106003,
-        "versionName": "1.6.3",
+        "versionCode": 106004,
+        "versionName": "1.6.4",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -2013,6 +2255,28 @@
             "name": "Ryukomik",
             "language": "id",
             "homeUrl": "https://ryukomik.com",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "SankaWibu",
+        "packageName": "eu.kanade.tachiyomi.extension.id.sankawibu",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.sankawibu-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.sankawibu.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 6217748443428054633,
+            "name": "SankaWibu",
+            "language": "id",
+            "homeUrl": "https://sankawibu.ikzir.my.id/komik",
             "mirrorUrls": [],
             "message": null
           }
@@ -2123,6 +2387,28 @@
             "name": "Siikomik",
             "language": "id",
             "homeUrl": "https://siikomik.com",
+            "mirrorUrls": [],
+            "message": null
+          }
+        ]
+      },
+      {
+        "name": "SobatManga",
+        "packageName": "eu.kanade.tachiyomi.extension.id.sobatmanga",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/apk/tachiyomi-id.sobatmanga-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/nebula-reader/nebula-extensions/repo/icon/eu.kanade.tachiyomi.extension.id.sobatmanga.png"
+        },
+        "extensionLib": "1.6",
+        "versionCode": 106001,
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 7750958042877379428,
+            "name": "SobatManga",
+            "language": "id",
+            "homeUrl": "https://sobatmanga.com",
             "mirrorUrls": [],
             "message": null
           }
@@ -2298,7 +2584,7 @@
             "id": -5400990868729968017,
             "name": "Kaguya",
             "language": "id",
-            "homeUrl": "https://02.kaguya.re",
+            "homeUrl": "https://01.kaguya.re",
             "mirrorUrls": [],
             "message": null
           }
