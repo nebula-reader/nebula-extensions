@@ -21,7 +21,6 @@ import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.time.Instant
 
 // Komikani: katalog SSR di beranda, detail /manga/<slug>,
 // chapter /chapter/<slug>-chapter-<nomor>. Genre/search situs
@@ -145,13 +144,13 @@ abstract class Komikani : KeiSource() {
             }
         }.distinctBy { it.url }
 
-    private fun parseDate(text: String?): Instant? {
-        if (text.isNullOrEmpty()) return null
+    private fun parseDate(text: String?): Long {
+        if (text.isNullOrEmpty()) return 0L
         val format = SimpleDateFormat("dd/MM/yyyy", Locale.US)
         format.timeZone = TimeZone.getTimeZone("Asia/Jakarta")
         return runCatching {
-            Instant.fromEpochMilliseconds(format.parse(text)!!.time)
-        }.getOrNull()
+            format.parse(text)!!.time
+        }.getOrDefault(0L)
     }
 
     private fun Element.imgAttr(): String {

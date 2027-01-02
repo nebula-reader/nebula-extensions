@@ -21,7 +21,6 @@ import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.time.Instant
 
 // Kuzenime (seksi komik): katalog SSR di /comics, detail /comic/<slug>,
 // chapter /comic/read/<slug>-chapter-<nomor>.
@@ -134,8 +133,8 @@ abstract class Kuzenime : KeiSource() {
                 .removePrefix("Manhua").trim()
             if (title.isEmpty() || title == "Baca Sekarang") return@mapNotNull null
             // Filter dewasa wajib.
-            if (BLOCKED_WORDS.any { rawTitle.contains(it, ignoreCase = true) }) {{
             if (BLOCKED_WORDS.any { rawTitle.contains(it, ignoreCase = true) }) {
+                return@mapNotNull null
             }
             SManga.create().apply {
                 this.title = title
@@ -144,13 +143,13 @@ abstract class Kuzenime : KeiSource() {
             }
         }.distinctBy { it.url }
 
-    private fun parseDate(text: String?): Instant? {
-        if (text.isNullOrEmpty()) return null
+    private fun parseDate(text: String?): Long {
+        if (text.isNullOrEmpty()) return 0L
         val format = SimpleDateFormat("dd/MM/yyyy", Locale.US)
         format.timeZone = TimeZone.getTimeZone("Asia/Jakarta")
         return runCatching {
-            Instant.fromEpochMilliseconds(format.parse(text)!!.time)
-        }.getOrNull()
+            format.parse(text)!!.time
+        }.getOrDefault(0L)
     }
 
     private fun Element.imgAttr(): String {
