@@ -13,13 +13,11 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
-import keiyoushi.utils.tryParse
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import kotlin.time.Instant
 
 @Source
 abstract class MizuManga : KeiSource() {
@@ -188,9 +186,9 @@ abstract class MizuManga : KeiSource() {
     }
 
     // Tanggal chapter di situs relatif ("8 menit yang lalu", "3 hari yang lalu").
-    private fun parseRelativeDate(text: String): Instant? {
-        val match = RELATIVE_DATE_REGEX.find(text.lowercase()) ?: return null
-        val amount = match.groupValues[1].toLongOrNull() ?: return null
+    private fun parseRelativeDate(text: String): Long {
+        val match = RELATIVE_DATE_REGEX.find(text.lowercase()) ?: return 0L
+        val amount = match.groupValues[1].toLongOrNull() ?: return 0L
         val unitMillis = when (match.groupValues[2]) {
             "detik" -> 1_000L
             "menit" -> 60_000L
@@ -199,10 +197,9 @@ abstract class MizuManga : KeiSource() {
             "minggu" -> 604_800_000L
             "bulan" -> 2_592_000_000L
             "tahun" -> 31_536_000_000L
-            else -> return null
+            else -> return 0L
         }
-        val epochMillis = System.currentTimeMillis() - amount * unitMillis
-        return Instant.tryParse(java.time.Instant.ofEpochMilli(epochMillis).toString())
+        return System.currentTimeMillis() - amount * unitMillis
     }
 
     // =============================== Pages ================================
