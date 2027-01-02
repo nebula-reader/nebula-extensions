@@ -24,9 +24,12 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Build new extensions (release, unsigned-for-publish)
+        run: |
+          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck :src:id:mangaku:assembleRelease :src:id:manhwanesia:assembleRelease :src:id:sobatmanga:assembleRelease :src:id:dexkomik:assembleRelease :src:id:komikapk:assembleRelease :src:id:pojokmanga:assembleRelease :src:id:bacamanga:assembleRelease :src:id:mangazuki:assembleRelease :src:id:komikweb:assembleRelease :src:id:komikkita:assembleRelease :src:id:noveluna:assembleRelease :src:id:manhuaid:assembleRelease :src:id:sankawibu:assembleRelease
       - name: Build batch 12 (release, unsigned-for-publish)
         run: |
-          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck $(for d in src/id/*/ src/all/*/; do n=$(basename $d); lang=$(basename $(dirname $d)); echo :src:$lang:$n:assembleRelease; done)
+          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck $(for d in src/id/*/ src/all/*/; do n=$(basename $d); lang=$(basename $(dirname $d)); echo ":src:$lang:$n:assembleRelease"; done)
       - name: Collect APKs
         run: |
           mkdir -p dist-apk
