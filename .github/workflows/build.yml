@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build new extensions (release, unsigned-for-publish)
         run: |
-          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck :src:id:mangaku:assembleRelease :src:id:manhwanesia:assembleRelease :src:id:sobatmanga:assembleRelease :src:id:dexkomik:assembleRelease :src:id:komikapk:assembleRelease :src:id:pojokmanga:assembleRelease :src:id:bacamanga:assembleRelease :src:id:mangazuki:assembleRelease :src:id:komikweb:assembleRelease :src:id:komikkita:assembleRelease :src:id:noveluna:assembleRelease :src:id:manhuaid:assembleRelease :src:id:sankawibu:assembleRelease
+          ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck :src:id:mangaku:assembleRelease :src:id:manhwanesia:assembleRelease :src:id:sobatmanga:assembleRelease :src:id:dexkomik:assembleRelease :src:id:komikapk:assembleRelease :src:id:pojokmanga:assembleRelease :src:id:bacamanga:assembleRelease :src:id:mangazuki:assembleRelease :src:id:komikweb:assembleRelease :src:id:komikkita:assembleRelease :src:id:noveluna:assembleRelease :src:id:manhuaid:assembleRelease :src:id:sankawibu:assembleRelease :src:id:queenkomik:assembleRelease :src:id:mangaquill:assembleRelease :src:id:murunime:assembleRelease :src:id:mizumanga:assembleRelease :src:id:komikcast:assembleRelease
       - name: Build batch 12 (release, unsigned-for-publish)
         run: |
           ./gradlew --no-daemon -x spotlessCheck -x spotlessKotlinCheck $(for d in src/id/*/ src/all/*/; do n=$(basename $d); lang=$(basename $(dirname $d)); echo ":src:$lang:$n:assembleRelease"; done)
