@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "CosmicScans"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.MIXED
 
     source {
         lang = "id"
-        baseUrl = "https://cosmictoon.to"
+        baseUrl = "https://05.cosmicscans.to"
         id = 6559481336553833282L
     }
 

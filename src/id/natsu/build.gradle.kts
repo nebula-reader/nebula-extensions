@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Natsu"
-    versionCode = 34
+    versionCode = 35
     contentWarning = ContentWarning.SAFE
     theme = "natsuid"
 
     source {
         lang = "id"
-        baseUrl = "https://natsu.one"
+        baseUrl = "https://natsu.red"
     }
 }

@@ -6,15 +6,16 @@ plugins {
 
 keiyoushi {
     name = "KomikNesia"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.MIXED
 
     source {
         lang = "id"
-        baseUrl = "https://komiknesia.cc"
+        baseUrl = "https://komiknesia.web.id"
     }
 
     deeplink {
+        host("komiknesia.web.id")
         host("komiknesia.cc")
         host("komiknesiaku.com")
         host("v1.komiknesiaku.com")

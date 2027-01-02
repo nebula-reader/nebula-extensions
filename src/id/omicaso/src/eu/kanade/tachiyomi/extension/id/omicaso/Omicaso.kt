@@ -24,30 +24,45 @@ import org.jsoup.nodes.Document
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/**
+ * Domain omicaso.fun (omicaso.org 521/mati, dicek 2027-01-02).
+ * Filter dewasa WAJIB: semua request katalog dipaksa mode=general dan
+ * hasil disaring lagi per judul (audience + genre eksplisit, lihat
+ * AdultFilter) karena label general situs masih bocor judul dewasa.
+ */
 @Source
 abstract class Omicaso : KeiSource() {
 
     override suspend fun getPopularMangaList(page: Int): MangasPage {
-        val catalog = client.get("$baseUrl/api/manga.php?page=1&limit=1&mode=all", Fetch.XHR).parseAs<CatalogDto>()
-        return MangasPage(catalog.sections.trending.all.map { it.toSManga() }, false)
+        val catalog = client.get("$baseUrl/api/manga.php?page=1&limit=1&mode=general", Fetch.XHR).parseAs<CatalogDto>()
+        val trending = catalog.sections?.trending?.all.orEmpty()
+            .filter { it.isClean() }
+            .map { it.toSManga(baseUrl) }
+        return MangasPage(trending, false)
     }
 
     override suspend fun getLatestMangaList(page: Int) = getSearchMangaList(page, "", FilterList())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        // Genre dewasa tidak pernah diteruskan ke server walau filter
+        // lama/cache masih menyimpannya.
+        val genre = filters.firstInstanceOrNull<GenreFilter>()?.toUriPart()
+            ?.takeIf { it.isNotEmpty() && !AdultFilter.isAdultGenre(it) }
         val url = "$baseUrl/api/manga.php".toHttpUrl().newBuilder().apply {
             addQueryParameter("page", page.toString())
             addQueryParameter("limit", PAGE_SIZE.toString())
-            addQueryParameter("mode", filters.firstInstanceOrNull<ModeFilter>()?.toUriPart() ?: "all")
+            addQueryParameter("mode", "general")
             addQueryParameter("sort", filters.firstInstanceOrNull<SortFilter>()?.toUriPart() ?: "updated")
-            filters.firstInstanceOrNull<GenreFilter>()?.toUriPart()?.takeIf { it.isNotEmpty() }?.let {
-                addQueryParameter("genre", it)
-            }
+            genre?.let { addQueryParameter("genre", it) }
             if (query.isNotBlank()) addQueryParameter("q", query.trim())
         }.build()
 
         val catalog = client.get(url, Fetch.XHR).parseAs<CatalogDto>()
-        return MangasPage(catalog.items.map { it.toSManga() }, catalog.hasMore)
+        // Saring di klien: satu halaman bisa tampil < PAGE_SIZE judul
+        // sesudah judul dewasa dibuang; hasMore tetap dari server supaya
+        // halaman berikutnya tetap bisa dimuat.
+        val clean = catalog.items.filter { it.isClean() }.map { it.toSManga(baseUrl) }
+        return MangasPage(clean, catalog.hasMore)
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
@@ -72,55 +87,77 @@ abstract class Omicaso : KeiSource() {
         )
     }
 
-    private fun parseMangaDetails(document: Document, slug: String) = SManga.create().apply {
-        url = slug
-        title = document.selectFirst("h1")!!.text()
-        thumbnailUrl = document.selectFirst(".detail-poster img")?.attr("abs:src")
-        author = document.statValue("Author")
-        artist = document.statValue("Artist")
-        genres = (document.select(".detail-rating-line a").map { it.text() } + listOfNotNull(document.statValue("Type")))
-        status = when (document.statValue("Status")?.lowercase()) {
-            "ongoing" -> SManga.Status.ONGOING
-            "completed" -> SManga.Status.COMPLETED
-            "hiatus" -> SManga.Status.ON_HIATUS
-            else -> SManga.Status.UNKNOWN
+    private fun parseMangaDetails(document: Document, slug: String): SManga {
+        // Selector genre sekarang .detail-genre-list (dulu
+        // .detail-rating-line, sudah tidak ada di omicaso.fun).
+        val genreLinks = document.select(".detail-genre-list a")
+        val genreNames = genreLinks.map { it.text() }
+        val genreSlugs = genreLinks.mapNotNull {
+            it.attr("href").substringAfter("genre=", "").substringBefore("&").takeIf { s -> s.isNotBlank() }
         }
-        description = document.selectFirst(".synopsis-box p")?.text()
-        altTitles = listOfNotNull(document.selectFirst(".detail-alt-title")?.ownText())
+        // Judul dewasa (mis. sisa library lama / deep link) ditolak,
+        // bukan ditampilkan diam-diam.
+        if ((genreNames + genreSlugs).any { AdultFilter.isAdultGenre(it) }) {
+            throw Exception("Judul ini disaring filter dewasa Nebula")
+        }
+        return SManga.create().apply {
+            url = slug
+            title = document.selectFirst("h1")!!.text()
+            thumbnailUrl = document.selectFirst(".detail-poster img")?.attr("abs:src")
+            author = document.statValue("Author")
+            artist = document.statValue("Artist")
+            genres = (genreNames + listOfNotNull(document.statValue("Type"))).distinct()
+            status = when (document.statValue("Status")?.lowercase()) {
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
+            }
+            description = document.selectFirst(".synopsis-box p")?.text()
+            altTitles = listOfNotNull(document.selectFirst(".detail-alt-title")?.ownText()?.takeIf { it.isNotBlank() })
+        }
     }
 
     private fun Document.statValue(label: String) = selectFirst(".detail-stat-grid div:has(> span:containsOwn($label)) > strong")?.textOrNull()
 
-    private fun parseChapterList(document: Document) = document.select("a.chapter-row").map { element ->
+    private fun parseChapterList(document: Document) = document.select("a.chapter-row").mapNotNull { element ->
+        val href = element.attr("abs:href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = element.selectFirst("strong")?.text()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         SChapter.create().apply {
-            setUrlWithoutDomain(element.attr("abs:href"))
-            name = element.selectFirst("strong")!!.text()
+            setUrlWithoutDomain(href)
+            this.name = name
             dateUpload = dateFormat.tryParseDateTime(element.selectFirst("time")?.attr("datetime"), zone)
         }
-    }
+    }.distinctBy { it.url }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
-        return document.select("img[data-reader-image]").mapIndexed { index, img ->
-            Page(index, imageUrl = img.attr("abs:src"))
-        }
+        return document.select("img[data-reader-image]").mapNotNull { img ->
+            val src = img.attr("abs:src").ifBlank { img.attr("abs:data-src") }
+            src.takeIf { it.isNotBlank() }
+        }.distinct().mapIndexed { index, src -> Page(index, imageUrl = src) }
     }
 
     override val supportsFilterFetching = true
 
-    override suspend fun fetchFilterData() = client.get(baseUrl, Fetch.DOCUMENT).asJsoup()
+    // Select genre tidak ada di homepage; adanya di /library.php
+    // (226 opsi, dicek 2027-01-02). Genre dewasa dibuang di sini dan
+    // sekali lagi di GenreFilter.
+    override suspend fun fetchFilterData() = client.get("$baseUrl/library.php", Fetch.DOCUMENT).asJsoup()
         .select("select[data-genre-select] option[value~=.+]")
         .map { GenreDto(it.text().replace(genreCountRegex, ""), it.attr("value")) }
+        .filterNot { AdultFilter.isAdultGenre(it.value) || AdultFilter.isAdultGenre(it.name) }
+        .distinctBy { it.value }
         .toJsonElement()
 
     override fun getFilterList(data: JsonElement?): FilterList {
-        val filters = mutableListOf<Filter<*>>(SortFilter(), ModeFilter())
+        val filters = mutableListOf<Filter<*>>(SortFilter())
         data?.parseAs<List<GenreDto>>()?.let { filters.add(GenreFilter(it)) }
         return FilterList(filters)
     }
 
     // old mangathemesia urls were /comik/<slug>/, the slug itself didn't change
-    private fun SManga.slug() = url.trim('/').substringAfterLast('/')
+    private fun SManga.slug() = url.trim('/').substringAfterLast('/').substringBefore('?')
 
     private fun mangaPageUrl(slug: String) = "$baseUrl/manga.php?slug=$slug"
 

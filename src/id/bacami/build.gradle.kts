@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Bacami"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
 
     source {
         lang = "id"
-        baseUrl = "https://v1.bacami.site"
+        baseUrl = "https://v2.bacami.site"
     }
 
     deeplink {

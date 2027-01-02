@@ -11,22 +11,19 @@ class SortFilter :
         "Sort",
         listOf(
             "Latest update" to "updated",
+            "Popular" to "popular",
             "Newest" to "created",
         ),
     )
 
-class ModeFilter :
-    UriPartFilter(
-        "Audience",
-        listOf(
-            "All" to "all",
-            "General" to "general",
-            "Adult" to "adult",
-        ),
-    )
+// ModeFilter (All/General/Adult) sengaja dihapus: Nebula selalu
+// mode=general + filter genre dewasa di parser, tidak ada pilihan
+// buat membuka katalog dewasa dari aplikasi.
 
 class GenreFilter(genres: List<GenreDto>) :
     UriPartFilter(
         "Genre",
-        listOf("All" to "") + genres.map { it.name to it.value },
+        listOf("All" to "") + genres
+            .filterNot { AdultFilter.isAdultGenre(it.value) || AdultFilter.isAdultGenre(it.name) }
+            .map { it.name to it.value },
     )
